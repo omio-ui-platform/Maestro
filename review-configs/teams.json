@@ -1,0 +1,14 @@
+{
+  "ownershipMap": ".github/CODEOWNERS",
+  "slack": {
+    "uip": {
+      "channel": "C0C45QDK805",
+      "tag": "<!subteam^S012NUEQZB8|@pod-ui-platform>"
+    }
+  },
+  "routing": {
+    "uip": {
+      "internalReviewsChannel": "C0C45QDK805"
+    }
+  }
+}

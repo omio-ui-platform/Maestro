@@ -1,0 +1,3 @@
+# Every file is owned by the UI Platform team. Reconciled Agentic Review reads this file to
+# decide who is asked to review a PR (review-configs/teams.json routes the team to Slack).
+* @omio-ui-platform/uip
