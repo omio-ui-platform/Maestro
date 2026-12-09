@@ -268,15 +268,13 @@ When contributing to Maestro, follow these principles:
    - This is why it's not a sealed class despite seeming like a good fit
 
 5. **Testing Philosophy**
-   - Do NOT use mocks - use fakes instead (e.g., `FakeDriver`)
+   - Do NOT mock Maestro's own classes (`Driver`, `Maestro`) - use fakes instead (e.g., `FakeDriver`). Unit tests may use MockK for other collaborators (see AGENTS.md)
    - Integration tests use real component implementations except Driver
    - Manual testing should use local build: `./maestro` instead of global `maestro`
 
 ## Java Version Requirements
 
-- **Deployment target**: Java 8 (maintain compatibility - many users still use Java 8)
-- **Development**: Java 11 or newer required
-- **Build**: Configured for Java 17 (see root build.gradle.kts)
+- **Target and build**: Java 17. Every module compiles with `sourceCompatibility`/`targetCompatibility` 17 and `-Xjdk-release=17` (see root and module build.gradle.kts), so the CLI needs Java 17 or newer to run
 
 When building CLI changes:
 ```bash
