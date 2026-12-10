@@ -152,6 +152,18 @@ This fork contains modifications from the upstream [mobile-dev-inc/Maestro](http
 
 ### Added
 
+#### Agentic review of pull requests
+
+PRs labelled `in-review` get an automated review from the Reconciled Agentic Review GitHub App,
+configured in `review-configs/` (see its README) with `.github/CODEOWNERS` naming the owning
+team. The review uses a rubric written for this fork: Maestro's architecture rules, the CLI output
+and env vars the CI pipeline reads, driver parity, recording rules, and keeping fork customizations
+intact through upstream syncs. A PR that changes what the fork does without a Fork Changelog entry
+gets a critical finding. Reviews of PRs from the team are posted to the team's private Slack
+channel; reviews of other PRs go to its public channel.
+
+**PRs:** #38, #39, #40, #41, #42
+
 #### PDF fixtures with `addMedia`
 
 `addMedia` accepts PDF files as well as images and videos. Android copies PDFs into
