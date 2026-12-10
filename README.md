@@ -182,6 +182,8 @@ metadata warnings are kept separate from the structured output, and temporary me
 and diagnostic files are removed after success or failure. PDF import on physical iOS
 devices is not supported by this simulator implementation.
 
+**PRs:** #36
+
 #### Video Recording & GCS Upload
 
 Screen recording during test execution with automatic upload to Google Cloud Storage for failed tests.
@@ -196,9 +198,18 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
   any other non-final failure, since the retry records its own video. `hasFindings` is derived from the flow's own `FlowAIOutput`, not
   configured. Unset -- every other job -- both conditions are exactly as above, so this cannot
   change another suite's behaviour.
-- Uses `gcloud` CLI for upload (simpler auth than Java SDK)
-- File naming convention: `{buildName}-{buildNumber}-{deviceName}-{flowName}.mp4`
+- A failed attempt that will be retried discards its video, since the retry records its own (#31)
+- Uses `gcloud` CLI for upload (simpler auth than Java SDK), with a 120s timeout that ends a stalled
+  upload instead of hanging the shard (#32)
+- Object path: `[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`, e.g.
+  `e2e/android-stable/12345/6-login_flow.mp4`. `JOB_NAME` comes from `-e` or the process env (Jenkins
+  sets it), so two jobs that share a build number no longer overwrite each other's videos (#24)
 - Requires `BUILD_NAME`, `BUILD_NUMBER`, `DEVICE_NAME` env vars to be set (prevents accidental local recording)
+- `GCS_BUCKET` passed with `-e` takes precedence over `--gcs-bucket` and the process env (#32)
+- A failed flow's last attempt always prints exactly one line the pipeline can read:
+  `[RECORDING] <flow> <url>`, or `[RECORDING-MISSING] <flow> <reason>` where the reason is
+  `no-bucket`, `not-recorded`, `error (...)`, `empty-recording` or `upload-failed`. Empty recordings
+  are not uploaded (#32)
 - Local recordings are deleted after upload
 - New CLI flags: `--no-record`, `--gcs-bucket`, `--attempt-number`, `--max-retries`
 
@@ -212,6 +223,8 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
 - `fc38ebcc` use env variables for some parameters instead of system variables
 - `196d536f` read max retry and attemp number from -e flags instead of system.env()
 - `8557b850` disable recording by default on local when env variables are not explicitly provided
+
+**PRs:** #24, #30, #31, #32
 
 #### Localization testing (`assertLanguageWithAI`, `setDeviceLocale`)
 
@@ -294,6 +307,11 @@ onFlowComplete:
   gaps would otherwise look like bad input.
 - The change outlives the flow, so restore it in `onFlowComplete` on a shared device.
 
+**PRs:** #28, #29, #30, #33, #35
+
+**Commits:**
+- `2d5736be` feat(assert-language): report every gap in a walk, attributed per screen
+
 #### AI-Powered Commands
 
 **`assertVisual` command** - Visual regression testing against baseline images:
@@ -302,10 +320,33 @@ onFlowComplete:
 - Creates baseline automatically if missing
 - Configurable threshold (default 95%)
 - Failed comparisons saved to `.maestro/failed_visual_regression/`
+- On a mismatch, the expected, diff and actual images are also joined side by side into
+  `failed_visual_regression.png` in the working directory (`ImageConcatenate` in `maestro-utils`)
 
 **`extractPointWithAI` command** - AI extracts UI element coordinates from text description:
 - Returns percentage-based coordinates (e.g., "10%,20%")
 - Uses OpenAI for image analysis
+- `passes` (default 1) adds refinement passes: the model also sees the view hierarchy, then
+  re-locates the element in a cropped, zoomed region and validates the result. A pass that fails
+  falls back to the best result so far
+
+**`extractComponentWithAI` command** - finds a UI component on screen from a reference image (for
+example a Storybook snapshot) and writes its centre as `x%,y%` to `outputVariable` (default
+`aiOutput`), for use with `tapOn`:
+
+```yaml
+- extractComponentWithAI:
+    image: packages/<package>/storybook/button.png
+    outputVariable: buttonPoint
+- tapOn:
+    point: ${buttonPoint}
+```
+
+A relative `image` path is resolved from the checkout root (the nearest ancestor of the flow that
+holds a `packages/` directory) when the file is there, otherwise next to the flow.
+
+**`conditionsMetWithAI` condition** - `when: { conditionsMetWithAI: "<statement>" }` (and the other
+places a condition is accepted) takes a screenshot and asks the model whether the statement holds.
 
 **Commits:**
 - `b8f7bf73` feat: assert visual
@@ -319,25 +360,71 @@ onFlowComplete:
 - `6f651983` Update DemoApp.kt
 - `7d67716d` Update Orchestra.kt
 - `7099f2db` fix: ai assertion
+- `d00c1817` feat: add image concatenation (also drops the unused `groupdocs-merger` dependency)
+- `ee21edff` feat: add image concatenation
+- `9aa7a507` Add multi-pass AI extraction with view hierarchy context and configurable passes
+- `5e81469a` make default passes 1 instead of 3
+- `20665a8f` Add extractComponentWithAI command for image-based UI element location
+- `e6298f4f` Resolve image path using APP_ROOT env var and pass raw path from YAML
+- `e11002f2` Resolve component image path from app root derived from flow file path
+- `e643bab4` feat: introduce condition met with ai
+
+#### Shared flow aliases (`app/<package>/...`)
+
+`runFlow` and `runScript` accept a monorepo alias,
+`app/<package>/<flows|scripts>/<rest>`, which resolves to
+`<checkout>/packages/<package>/maestro/shared/<flows|scripts>/<rest>`. The checkout is the nearest
+ancestor of the referencing flow that holds a `packages/` directory, so it works whatever the
+checkout is called, including git worktrees. Resolution never continues into an enclosing checkout:
+a worktree missing the shared file gets an error rather than silently running the outer checkout's
+copy. Implemented in `SharedFlowResolver`; `extractComponentWithAI` images use the same checkout root.
+
+**PRs:** #25
+
+**Commits:**
+- `3f74d770` feat: add image concatenation (first version of the alias, resolved by splitting the path at `/app/`)
+
+#### `sleep` command
+
+Pauses the flow for a fixed time and does nothing else: no view-hierarchy query, no device call. It
+replaces the habit of tapping on text that doesn't exist to force a wait, which fetches and scans
+the whole hierarchy every time.
+
+```yaml
+- sleep                 # 4 seconds
+- sleep:
+    seconds: 2
+    label: Wait for the banner
+```
+
+**PRs:** #20
+
+**Commits:**
+- `a251a290` feat(commands): support bare `- sleep` (default 4s)
 
 #### CLI Enhancements
 
 - Flow execution logging with start time and duration
 - `--driver-port` flag for specifying driver port
 - Device resolver adjustments for test restructuring
+- `launchApp` launch arguments are printed inside the command's boxed description
 
 **Commits:**
 - `515ab64e` print when flow starts execution and duration of execution
 - `d1b67af4` feat: add driver port
 - `68967a3f` feat: adjustments to the resolvers to help restructuring of maestro tests
+- `b67d43f6` feat: better logging
 
 #### Command Interface
 
 - Added `yamlString()` method to `Command` interface (all commands must implement)
+- `retry`'s `yamlString()` includes `maxRetries`, and a flow's `config.env` is passed through
 
 **Commits:**
 - `f7de5fbb` add missing yamlString function
 - `e8e97883` add method needed for implementing the interface
+- `abd2ab97` feat: add image concatenation (`yamlString()` for every command)
+- `0cb22956` feat: maxRetries
 
 ---
 
@@ -347,10 +434,29 @@ onFlowComplete:
 
 - Java target version: **1.8 → 17** (all modules)
 - Gradle wrapper: **7.6.4 → 8.9**
+- `grpc` in the version catalog raised from 1.50.2 to 1.59.1, so `grpc-okhttp` and `grpc-netty` match
+  the `grpc-core` that the Google Cloud Storage dependencies already pull in (#11)
+- The `kotlin-reflect`/`kotlin-stdlib` family is forced to 2.3.10. A dependency pinned
+  `kotlin-reflect` to 1.9.20, which can't read 2.x metadata, so Jackson silently failed to bind
+  reserved-word YAML keys and every flow using `repeat: { while: { true: ... } }` failed with
+  "Parsing Failed" (#15)
+- `maestro-client`'s `processResources` and `sourcesJar` depend on the `maestro-android` tasks that
+  copy the driver APKs into its resources, which Gradle 8.13 requires (#23)
+- The iOS driver build fails loudly: `set -euo pipefail` in the build script, the repo root is
+  checked by a marker file instead of the directory name, and `buildIosDriver` fails when the
+  simulator `.xctestrun` is missing instead of shipping an empty driver (#12)
+- CI: the fork's own Jenkins PR build, `pr_checker` (assembles the project and packages the CLI,
+  reported as `ci/jenkins`). `update-drivers.yaml` runs only in `mobile-dev-inc/Maestro`, since it
+  needs upstream's bot secrets (#10)
 
 **Commits:**
 - `ef093253` feat: bump java from 1.8 to 17
 - `a451de2b` update gradle version
+- `82719a3a` feat: add pr checker
+- `da13f2ad` feat: trigger pr checks
+- `72b23515` updating and building in the hope of the change being reflected upstream (regenerated Gradle wrapper and Android driver APK)
+
+**PRs:** #10, #11, #12, #15, #23
 
 #### iOS driver minimum: iOS 14 → 15
 
@@ -359,8 +465,7 @@ build failed on the Jenkins machine once it was upgraded (`maestro-pr-check` #79
 Xcode targets and the `MaestroDriverLib` package now require iOS 15. Upstream still declares 14.0,
 so expect a conflict on this line in an upstream sync until upstream bumps it too.
 
-**Commits:**
-- _pending_
+**PRs:** #35
 
 #### Cloud API
 
@@ -405,8 +510,7 @@ key whose project lacks the first model; unset, the same model is used. Each fal
 a warning, with the status and OpenAI's error code, never the key. Without a fallback key a refusal
 fails the command as before. Covered by `maestro-ai`'s `OpenAIFallbackTest`.
 
-**Commits:**
-- _pending_
+**PRs:** #34
 
 #### `assertLanguageWithAI`: judges the screenshot only
 
@@ -419,10 +523,44 @@ string.
 
 This replaces an earlier, narrower fix that only left web view subtrees out of the strings (its
 `VisibleTextExtractor`, and `IOSDriver` tagging web views as `elementType=webView`, are removed).
+That earlier fix was first pushed straight to `main` and reverted the same day, then landed through #33.
+
+**PRs:** #33, #35
 
 **Commits:**
-- `11ec8067` fix(assert-language): read web view text from the screenshot, not the view hierarchy
-- `cc50e513` fix(assert-language): judge the screenshot only, not view hierarchy text
+- `f5dc8cab` and `5aa6576e`, the direct push; `713225be` and `5bf2c1ad`, its reverts
+
+#### `clearState` also resets the iOS keychain
+
+`clearState` reinstalls the app, which wipes its data container but not the keychain. Apps that keep
+auth tokens there stayed logged in across tests. The simulator's keychain is now reset too, so
+`clearState` gives a brand-new app.
+
+**PRs:** #14
+
+#### XCTest runner crashes mid-flow (iOS)
+
+When the XCTest runner becomes unreachable, the driver restarts it and retries the call, within the
+existing bounded restart limit, instead of failing the flow straight away (#22). If it still can't
+reach it, it prints `MAESTRO_DEVICE_UNREACHABLE while processing <call>` to stderr before failing, so
+the pipeline can treat it as an infrastructure failure and re-spawn (#21).
+
+**PRs:** #21, #22
+
+#### iOS driver log volume
+
+The iOS driver logged every XCTest HTTP response body (the whole view hierarchy) at info level, about
+580 MB of log per shard on CI and a measurable slowdown. Bodies are now logged at debug.
+
+**PRs:** #13
+
+#### Temp files and report screenshots
+
+- `TempFileHandler` tracks its files in a `CopyOnWriteArrayList`, so files registered from several
+  threads no longer cause a concurrent-modification failure (#1)
+- `TestDebugReporter` no longer deletes a screenshot while it is still being read on close (#2)
+
+**PRs:** #1, #2
 
 #### View Hierarchy Failures (iOS)
 
@@ -496,11 +634,18 @@ Wrapped `DebugLogStore.finalizeRun()` in try-catch to prevent exceptions during 
 - `769dec19` Delete maestro-studio/web/src/api/mocks.ts
 - `d29cfba1` comment out unwanted changes
 
+#### No longer present
+
+- `maestro studio --flow <file> -e ...` loaded a flow into Studio's REPL (`abd2ab97`). It went away
+  when the June 2026 sync (#8) brought in upstream's removal of the bundled Studio (mobile-dev-inc/Maestro#3299).
+- Alternating between two AI providers, with speed and accuracy metrics in an HTML report
+  (`c1b426c3`, `d8913238`), was reverted two days later (`2028fcb7`).
+
 ---
 
 ### Sync with Upstream
 
-#### 2026-11: sync to upstream v2.12.1 (`39361daf`)
+#### 2026-11: sync to upstream v2.12.1 (`39361daf`, #37)
 
 Merged `upstream/main` (2.10.0 -> 2.12.1, 56 upstream commits since the September sync point). The September sync (`1570932a`) was a
 squash commit, so git's recorded merge base was stale (`6213e61d`, May) and a plain merge reported 75 conflicts. The merge was computed
@@ -526,6 +671,29 @@ that squash actually matched (`1b8564d5`), which left 5 real conflicts. Manual r
 - `Commands.kt`: added `yamlString()` to upstream's new `setDarkMode`/`toggleDarkMode`/`assertDarkMode`/`assertLightMode` commands (the fork's `Command` interface requires it)
 - Restored the iOS simulator driver artifacts under `maestro-ios-driver/src/main/resources/driver-iPhoneSimulator/` that the July squash had dropped (same problem `aef75343` fixed after the May sync)
 - Took upstream's `maestro-cli/mcp-viewer/package-lock.json` and `.nvmrc` verbatim; the July squash had regenerated the lockfile without the `libc` fields and kept an older Node version
+
+#### 2026-07: sync to upstream v2.7.0 (#9)
+
+Upstream was squashed into one commit (`1da35688`), merged as `e6d6e441`. The squash dropped the iOS simulator driver artifacts and regenerated
+`maestro-cli/mcp-viewer/package-lock.json`, both repaired in the September sync above.
+
+#### 2026-06, 2026-05, 2026-04: syncs from upstream (#8, #6, #3)
+
+Merges of upstream `main` (`7fdefdd0`, `fbfc0960`, `d2d9c9b5`, the last made in `4fef94d4`); the latest upstream tags they
+contain are v2.6.0, v2.4.0 and v2.3.0. The June sync removed the bundled Studio, and with it the
+fork's `studio --flow` (see Removed).
+
+#### 2026-03: sync from upstream (`5cb421fa`, `618357f7`)
+
+Conflicts resolved in favour of the fork's changes: `XCTestIOSDevice` kept the retry for transient
+`kAXErrorInvalidUIElement` errors; `Orchestra` kept `evaluateCommands`, the public
+`executeCommands` and the AI extraction methods, and adopted upstream's `jsEngineFactory` and
+`normalizeScreenshotPath`.
+
+#### 2026-02: sync from upstream (`187eec8c`)
+
+Followed by `5e321e20` (fix compilation after the merge: `yamlString()` for upstream's new
+`AssertScreenshotCommand`, duplicate imports in `Orchestra`) and `274a9386` (Android driver APK).
 
 #### Earlier syncs
 
