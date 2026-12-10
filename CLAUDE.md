@@ -329,13 +329,13 @@ The recording functionality captures video recordings of flow executions during 
 
 ### Recording Naming Convention
 
-Recordings are uploaded to the **root of the GCS bucket** with a structured filename:
+Recordings are uploaded under a folder per CI job and build:
 
 ```
-{buildName}-{buildNumber}-{deviceName}-{attemptNumber}-{flowName}.mp4
+[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4
 ```
 
-Example: `nightly-12345-OmioIOS1-3-login_flow.mp4`
+Example: `e2e/android-stable/12345/3-login_flow.mp4`. `JOB_NAME` comes from `-e` or the process env (Jenkins sets it); without it the path starts at the build number. `BUILD_NAME` and `DEVICE_NAME` are still required for recording to start, but are not part of the path.
 
 ### CLI Options
 
@@ -365,7 +365,7 @@ Example: `nightly-12345-OmioIOS1-3-login_flow.mp4`
 ### File Locations
 
 - **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}.mp4` (deleted after processing)
-- **GCS location**: `gs://{bucket}/{buildName}-{buildNumber}-{deviceName}-{attemptNumber}-{flowName}.mp4`
+- **GCS location**: `gs://{bucket}/[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`
 
 ### Implementation Details
 
@@ -414,7 +414,7 @@ export type TestingStatus<S extends RunningStatus> = {
 
 Maestro outputs recording URLs in a parseable format:
 ```
-[RECORDING] flowName https://storage.googleapis.com/bucket/nightly-12345-OmioIOS1-3-flowName.mp4
+[RECORDING] flowName https://storage.cloud.google.com/bucket/e2e/android-stable/12345/3-flowName.mp4
 ```
 
 The pipeline parses this using `recordingMatchingRegex` in `convertOutputToTestExecutionMap()`:
