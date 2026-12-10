@@ -329,13 +329,13 @@ The recording functionality captures video recordings of flow executions during 
 
 ### Recording Naming Convention
 
-Recordings are uploaded to the **root of the GCS bucket** with a structured filename:
+Recordings are uploaded under a folder per CI job and build:
 
 ```
-{buildName}-{buildNumber}-{deviceName}-{attemptNumber}-{flowName}.mp4
+[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4
 ```
 
-Example: `nightly-12345-OmioIOS1-3-login_flow.mp4`
+Example: `e2e/android-stable/12345/3-login_flow.mp4`. `JOB_NAME` comes from `-e` or the process env (Jenkins sets it); without it the path starts at the build number. `BUILD_NAME` and `DEVICE_NAME` are still required for recording to start, but are not part of the path.
 
 ### CLI Options
 
@@ -365,7 +365,7 @@ Example: `nightly-12345-OmioIOS1-3-login_flow.mp4`
 ### File Locations
 
 - **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}.mp4` (deleted after processing)
-- **GCS location**: `gs://{bucket}/{buildName}-{buildNumber}-{deviceName}-{attemptNumber}-{flowName}.mp4`
+- **GCS location**: `gs://{bucket}/[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`
 
 ### Implementation Details
 
@@ -414,7 +414,7 @@ export type TestingStatus<S extends RunningStatus> = {
 
 Maestro outputs recording URLs in a parseable format:
 ```
-[RECORDING] flowName https://storage.googleapis.com/bucket/nightly-12345-OmioIOS1-3-flowName.mp4
+[RECORDING] flowName https://storage.cloud.google.com/bucket/e2e/android-stable/12345/3-flowName.mp4
 ```
 
 The pipeline parses this using `recordingMatchingRegex` in `convertOutputToTestExecutionMap()`:
@@ -464,17 +464,21 @@ export MAX_RETRIES=3
 
 ### Updating the Fork Changelog
 
-After every commit that introduces changes (not sync/merge commits), you **MUST** update the `README.md` Fork Changelog section:
+Every PR that changes what the fork does or ships compared with upstream **MUST** add or update an entry in the `README.md` Fork Changelog section, in the same PR. That covers commands, CLI flags, env vars, defaults, console output, report formats, features, fixes, removals, build, dependency and CI changes, and the review or ownership setup. Typo, comment and formatting fixes, test-only changes and corrections to existing entries need no entry. The agentic review treats a missing entry as a critical finding.
 
-1. Add the commit hash and message under the appropriate category:
+1. Put it under the appropriate category:
    - **Added** - New features, commands, CLI options
    - **Changed** - Modifications to existing behavior, build changes
    - **Fixed** - Bug fixes, stability improvements
    - **Removed** - Deleted features or code
 
-2. Include a brief description of what the code actually does (not just the commit message)
+   Upstream syncs go under **Sync with Upstream** instead.
 
-3. Group related commits together under descriptive subheadings
+2. Describe what the change does, not just the PR title
+
+3. Cite the PR number. PRs are squash-merged, so the final commit hash doesn't exist until the PR merges; the PR number is known as soon as it is opened
+
+4. Group related PRs together under descriptive subheadings
 
 Example entry:
 ```markdown
@@ -482,9 +486,7 @@ Example entry:
 
 Brief description of what this feature does.
 
-**Commits:**
-- `abc12345` commit message here
-- `def67890` another related commit
+**PRs:** #36, #41
 ```
 
 This ensures we maintain clear documentation of all differences from upstream for future reference and potential contribution back to the main repository.
