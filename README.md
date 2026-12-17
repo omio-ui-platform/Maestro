@@ -428,6 +428,17 @@ the whole hierarchy every time.
 
 ---
 
+#### Web reads open shadow roots
+
+On web, the hierarchy now includes elements inside open shadow roots, nested ones too, so text and
+`id:` selectors reach them. Consent banners and other web components render there, and upstream
+never looked inside, so their buttons could not be found. Closed shadow roots stay out of reach:
+the page gives scripts no handle to them.
+
+**PRs:** #45 (UP-6875)
+
+---
+
 ### Changed
 
 #### Build & Infrastructure
