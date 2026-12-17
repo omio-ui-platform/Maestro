@@ -1,0 +1,13 @@
+# Elements inside open shadow roots, including nested ones, can be found by
+# text and by id:.
+url: http://127.0.0.1:7357/shadow_dom.html
+tags:
+  - passing
+  - web
+---
+- launchApp
+- assertVisible: "We use cookies"
+- assertVisible:
+    id: "accept-button"
+- tapOn: "Accept all"
+- assertVisible: "Accepted"
