@@ -135,10 +135,12 @@
         return null;
       }
 
-      if (!!node.attributes['flt-semantics-identifier'] || !!node.id || !!node.ariaLabel || !!node.name || !!node.title || !!node.htmlFor || !!node.attributes['data-testid']) {
+      if (!!node.attributes['flt-semantics-identifier'] || !!node.attributes['data-e2e'] || !!node.attributes['data-testid'] || !!node.id || !!node.ariaLabel || !!node.name || !!node.title || !!node.htmlFor) {
         // Prefer flt-semantics-identifier: on Flutter web node.id is an
         // unstable internal handle, not the developer-set identifier.
-        attributes['resource-id'] = node.attributes['flt-semantics-identifier']?.value || identifier(node, 'id', 'id') || identifier(node, 'ariaLabel', 'aria-label') || identifier(node, 'name', 'name') || identifier(node, 'title', 'title') || identifier(node, 'htmlFor', 'for') || node.attributes['data-testid']?.value
+        // Test IDs (data-e2e, data-testid) come before id and aria-label,
+        // which are accessibility or styling hooks that change with copy.
+        attributes['resource-id'] = node.attributes['flt-semantics-identifier']?.value || node.attributes['data-e2e']?.value || node.attributes['data-testid']?.value || identifier(node, 'id', 'id') || identifier(node, 'ariaLabel', 'aria-label') || identifier(node, 'name', 'name') || identifier(node, 'title', 'title') || identifier(node, 'htmlFor', 'for')
       }
 
       if (node.tagName.toLowerCase() === 'body') {

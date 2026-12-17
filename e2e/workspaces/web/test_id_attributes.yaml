@@ -1,0 +1,17 @@
+# id: resolves to data-e2e, then data-testid, ahead of the element's DOM id
+# and aria-label. Each button in the page carries all three, so a pass proves
+# the precedence; the onclick flips the status text.
+url: http://127.0.0.1:7357/test_id_attributes.html
+tags:
+  - passing
+  - web
+---
+- launchApp
+- tapOn:
+    id: "searchButton"
+- assertVisible: "Tapped e2e"
+- tapOn:
+    id: "bookButton"
+- assertVisible: "Tapped testid"
+- assertNotVisible:
+    id: "e2e-dom-id"
