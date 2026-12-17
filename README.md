@@ -491,6 +491,18 @@ so expect a conflict on this line in an upstream sync until upstream bumps it to
 
 - Parameters changed from `startPoint: Point?`/`endPoint: Point?` to `start: String?`/`end: String?`
 
+#### Web `id:` reads test IDs first
+
+On web, `id:` now matches `data-e2e`, then `data-testid`, before the element's DOM `id`,
+`aria-label`, `name`, `title` and `for`. Elements that carry only `data-e2e` are now in the
+hierarchy too. Upstream reads `data-testid` last and `data-e2e` not at all, so an aria-label
+used to win over a test ID. Flutter's `flt-semantics-identifier` still comes first.
+
+This changes which value every web element exposes as its id: a web flow that selected an element
+by its DOM id or aria-label while that element also has a test ID must use the test ID instead.
+
+**PRs:** #43 (UP-6876)
+
 ---
 
 ### Fixed

@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>test id test</title>
+</head>
+<body>
+  <!-- Each button also carries an id and an aria-label that used to win over the test ID. -->
+  <div id="e2e-dom-id"
+       aria-label="Search"
+       data-e2e="searchButton"
+       role="button"
+       onclick="document.getElementById('status').textContent='Tapped e2e'">Search</div>
+  <div id="testid-dom-id"
+       aria-label="Book"
+       data-testid="bookButton"
+       role="button"
+       onclick="document.getElementById('status').textContent='Tapped testid'">Book</div>
+  <div id="status">Not tapped</div>
+</body>
+</html>
