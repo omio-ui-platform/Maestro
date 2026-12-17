@@ -56,10 +56,61 @@ import java.util.logging.Logger
 
 private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
 
+private const val PHONE_SCREEN_SIZE = "390x844"
+private const val PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 " +
+    "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+/**
+ * ChromeDriver `mobileEmulation` for a run, or null to leave Chrome alone.
+ *
+ * Emulation sets the page size itself, so it holds headed as well as headless, below Chrome's
+ * ~500 px minimum window width, and without the address bar eating into the height.
+ */
+internal fun mobileEmulation(screenSize: String?, isPhone: Boolean): Map<String, Any>? {
+    if (screenSize == null && !isPhone) return null
+    val (width, height) = (screenSize ?: PHONE_SCREEN_SIZE).split('x').map { it.toInt() }
+    val deviceMetrics = mapOf(
+        "width" to width,
+        "height" to height,
+        "pixelRatio" to if (isPhone) 3.0 else 1.0,
+        "touch" to isPhone,
+        "mobile" to isPhone,
+    )
+    return if (isPhone) {
+        mapOf("deviceMetrics" to deviceMetrics, "userAgent" to PHONE_USER_AGENT)
+    } else {
+        mapOf("deviceMetrics" to deviceMetrics)
+    }
+}
+
+/**
+ * The same emulation as CDP commands for one tab. ChromeDriver applies `mobileEmulation` to the
+ * first tab, but a tab the page opens itself (a `target="_blank"` link) comes up unemulated.
+ */
+internal fun emulationCdpCommands(emulation: Map<String, Any>): List<Pair<String, Map<String, Any>>> {
+    val metrics = emulation["deviceMetrics"] as Map<*, *>
+    val commands = mutableListOf<Pair<String, Map<String, Any>>>(
+        "Emulation.setDeviceMetricsOverride" to mapOf(
+            "width" to metrics["width"]!!,
+            "height" to metrics["height"]!!,
+            "deviceScaleFactor" to metrics["pixelRatio"]!!,
+            "mobile" to metrics["mobile"]!!,
+        )
+    )
+    if (metrics["touch"] == true) {
+        commands += "Emulation.setTouchEmulationEnabled" to mapOf("enabled" to true, "maxTouchPoints" to 1)
+    }
+    (emulation["userAgent"] as String?)?.let {
+        commands += "Emulation.setUserAgentOverride" to mapOf("userAgent" to it, "platform" to "iPhone")
+    }
+    return commands
+}
+
 class CdpWebDriver(
     val isStudio: Boolean,
     private val isHeadless: Boolean = false,
-    private val screenSize: String?
+    private val screenSize: String?,
+    private val isPhone: Boolean = false,
 ) : Driver {
 
     private lateinit var cdpClient: CdpClient
@@ -129,6 +180,10 @@ class CdpWebDriver(
                 setExperimentalOption("prefs", chromePrefs)
 
                 setExperimentalOption("detach", true)
+
+                // ChromeDriver applies mobileEmulation to every tab it opens, so a link that
+                // opens in a new tab keeps the size; a per-tab CDP override would not.
+                mobileEmulation(screenSize, isPhone)?.let { setExperimentalOption("mobileEmulation", it) }
 
                 if (isHeadless) {
                     addArguments("--headless=new")
@@ -400,6 +455,15 @@ class CdpWebDriver(
         return TreeNode(attributes = attributes, children = children.map { parseDomAsTreeNodes(it) })
     }
 
+    private fun emulateCurrentTab(driver: WebDriver) {
+        val emulation = mobileEmulation(screenSize, isPhone) ?: return
+        val chrome = driver as? ChromeDriver ?: return
+        emulationCdpCommands(emulation).forEach { (command, params) -> chrome.executeCdpCommand(command, params) }
+        // The tab loaded before Maestro saw it, so scripts that read the user agent or width once
+        // at load saw a desktop. Reloading makes the page start as the emulated device.
+        chrome.navigate().refresh()
+    }
+
     private fun detectWindowChange() {
         // Checks whether there are any new window handles available and, if so, switches Selenium driver focus to it
         val driver = ensureOpen()
@@ -413,6 +477,7 @@ class CdpWebDriver(
                 LOGGER.info("Detected a window change, switching to new window handle $newHandle")
 
                 driver.switchTo().window(newHandle)
+                emulateCurrentTab(driver)
 
                 try {
                     webScreenRecorder?.onWindowChange()

@@ -143,4 +143,58 @@ class CdpWebDriverTest {
 
         driver.launchApp("https://example.com", emptyMap())
     }
+
+    @Test
+    fun `mobileEmulation leaves Chrome alone without a size or phone mode`() {
+        assertThat(mobileEmulation(screenSize = null, isPhone = false)).isNull()
+    }
+
+    @Test
+    fun `mobileEmulation sets the exact page size for a desktop run`() {
+        val emulation = mobileEmulation(screenSize = "1440x900", isPhone = false)
+
+        assertThat(emulation).isEqualTo(
+            mapOf(
+                "deviceMetrics" to mapOf(
+                    "width" to 1440, "height" to 900, "pixelRatio" to 1.0, "touch" to false, "mobile" to false,
+                ),
+            )
+        )
+    }
+
+    @Test
+    fun `mobileEmulation emulates an iPhone at 390x844 in phone mode`() {
+        val emulation = mobileEmulation(screenSize = null, isPhone = true)!!
+
+        assertThat(emulation["deviceMetrics"]).isEqualTo(
+            mapOf("width" to 390, "height" to 844, "pixelRatio" to 3.0, "touch" to true, "mobile" to true)
+        )
+        assertThat(emulation["userAgent"] as String).contains("iPhone")
+    }
+
+    @Test
+    fun `mobileEmulation uses the given size in phone mode`() {
+        val deviceMetrics = mobileEmulation(screenSize = "375x667", isPhone = true)!!["deviceMetrics"] as Map<*, *>
+
+        assertThat(deviceMetrics["width"]).isEqualTo(375)
+        assertThat(deviceMetrics["height"]).isEqualTo(667)
+    }
+
+    @Test
+    fun `emulationCdpCommands repeats phone emulation for a new tab`() {
+        val commands = emulationCdpCommands(mobileEmulation(screenSize = null, isPhone = true)!!).toMap()
+
+        assertThat(commands["Emulation.setDeviceMetricsOverride"]).isEqualTo(
+            mapOf("width" to 390, "height" to 844, "deviceScaleFactor" to 3.0, "mobile" to true)
+        )
+        assertThat(commands["Emulation.setTouchEmulationEnabled"]).isEqualTo(mapOf("enabled" to true, "maxTouchPoints" to 1))
+        assertThat(commands["Emulation.setUserAgentOverride"]!!["userAgent"] as String).contains("iPhone")
+    }
+
+    @Test
+    fun `emulationCdpCommands only sizes the page for a desktop run`() {
+        val commands = emulationCdpCommands(mobileEmulation(screenSize = "1440x900", isPhone = false)!!)
+
+        assertThat(commands.map { it.first }).containsExactly("Emulation.setDeviceMetricsOverride")
+    }
 }

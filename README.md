@@ -152,6 +152,27 @@ This fork contains modifications from the upstream [mobile-dev-inc/Maestro](http
 
 ### Added
 
+#### Web phone mode (`--phone`) and exact page size
+
+`maestro test -p web --phone` emulates an iPhone: 390×844, iPhone Safari user agent, touch and
+3× pixel ratio, headless and headed. `--screen-size` changes the phone size.
+
+`--screen-size WxH` now sets the page itself to exactly that size, headless and headed, through
+Chrome's device emulation. Upstream sets the window size, and only when headless, so the browser's
+own toolbar takes part of the height (a 1440×900 window gives a 1440×757 page) and Chrome won't go
+below about 500 px wide. Runs without either option are unchanged.
+
+A tab the page opens itself (for example a `target="_blank"` link) starts without emulation, so
+the driver applies it to the new tab and reloads it once. Scripts that read the user agent or width
+at load then see the emulated device.
+
+```sh
+maestro test -p web --phone flow.yaml                    # mobile web
+maestro test -p web --screen-size 1440x900 flow.yaml     # desktop web, page exactly 1440×900
+```
+
+**PRs:** #44 (UP-6875)
+
 #### Agentic review of pull requests
 
 PRs labelled `in-review` get an automated review from the Reconciled Agentic Review GitHub App,
