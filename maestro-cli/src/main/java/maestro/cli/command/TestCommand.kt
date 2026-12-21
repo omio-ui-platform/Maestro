@@ -194,6 +194,12 @@ class TestCommand : Callable<Int> {
     private var phone: Boolean = false
 
     @Option(
+        names = ["--browser"],
+        description = ["(Web only) Browser for web flows: chrome (default). firefox and safari are not supported yet"],
+    )
+    private var browser: String = "chrome"
+
+    @Option(
         names = ["--analyze"],
         description = ["[Beta] Enhance the test output analysis with AI Insights"],
     )
@@ -302,6 +308,12 @@ class TestCommand : Callable<Int> {
 
         if (screenSize != null && !screenSize!!.matches(Regex("\\d+x\\d+"))) {
             throw CliError("Invalid screen size format. Please use the format {Width}x{Height}, e.g. 1920x1080.")
+        }
+
+        when (browser) {
+            "chrome" -> {}
+            "firefox", "safari" -> throw CliError("--browser $browser is not supported yet. Web flows run in Chrome.")
+            else -> throw CliError("Unknown browser \"$browser\". Use chrome, firefox or safari.")
         }
 
         val executionPlan = try {

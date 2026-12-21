@@ -230,4 +230,17 @@ class CdpWebDriverTest {
 
         runBlocking { withTimeout(1_000) { cancelled.await() } }
     }
+
+    @Test
+    fun `checkChromeVersion accepts the pinned major version`() {
+        checkChromeVersion("$PINNED_CHROME_VERSION.0.8059.84")
+    }
+
+    @Test
+    fun `checkChromeVersion names both versions on a mismatch`() {
+        val error = assertThrows<IllegalStateException> { checkChromeVersion("159.0.8154.113") }
+
+        assertThat(error).hasMessageThat().contains("Chrome $PINNED_CHROME_VERSION")
+        assertThat(error).hasMessageThat().contains("Chrome 159.0.8154.113")
+    }
 }

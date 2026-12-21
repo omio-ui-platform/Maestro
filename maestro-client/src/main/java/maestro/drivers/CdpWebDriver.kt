@@ -47,6 +47,7 @@ import org.openqa.selenium.chromium.ChromiumDriverLogLevel
 import org.openqa.selenium.devtools.HasDevTools
 import org.openqa.selenium.devtools.v155.emulation.Emulation
 import org.openqa.selenium.devtools.v155.emulation.model.MediaFeature
+import org.openqa.selenium.SessionNotCreatedException
 import org.openqa.selenium.interactions.Actions
 import org.openqa.selenium.interactions.PointerInput
 import org.openqa.selenium.interactions.Sequence
@@ -62,6 +63,18 @@ import java.util.logging.Logger
 
 
 private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
+
+// The fork's DevTools bindings are selenium-devtools-v155, and web recording is checked on this
+// version. A newer Chrome can break both silently, so Selenium Manager fetches Chrome for Testing
+// at this version when the machine's Chrome is different.
+internal const val PINNED_CHROME_VERSION = "155"
+
+/** Fails when Chrome started at another major version than the pinned one. */
+internal fun checkChromeVersion(started: String) {
+    check(started.substringBefore('.') == PINNED_CHROME_VERSION) {
+        "This Maestro build supports Chrome $PINNED_CHROME_VERSION, but Chrome $started started"
+    }
+}
 
 private const val NEW_TAB_EMULATION_TIMEOUT_MS = 10_000L
 private const val PHONE_SCREEN_SIZE = "390x844"
@@ -174,7 +187,16 @@ class CdpWebDriver(
     }
 
     override fun open() {
-        seleniumDriver = createSeleniumDriver()
+        seleniumDriver = try {
+            createSeleniumDriver()
+        } catch (e: SessionNotCreatedException) {
+            throw IllegalStateException(
+                "Could not start Chrome $PINNED_CHROME_VERSION, the version this Maestro build supports. " +
+                    "Selenium Manager downloads it on first use: check the network, and that its cache " +
+                    "(~/.cache/selenium, or SE_CACHE_PATH) is writable.",
+                e,
+            )
+        }
 
         try {
             seleniumDriver
@@ -205,6 +227,7 @@ class CdpWebDriver(
         val driver = ChromeDriver(
             driverService,
             ChromeOptions().apply {
+                setBrowserVersion(PINNED_CHROME_VERSION)
                 addArguments("--remote-allow-origins=*")
                 addArguments("--disable-search-engine-choice-screen")
                 addArguments("--lang=en")
@@ -233,6 +256,13 @@ class CdpWebDriver(
                 }
             }
         )
+
+        try {
+            checkChromeVersion(driver.capabilities.browserVersion)
+        } catch (e: IllegalStateException) {
+            driver.quit()
+            throw e
+        }
 
         val options = driver.capabilities.getCapability("goog:chromeOptions") as Map<String, Any>
         val debuggerAddress = options["debuggerAddress"] as String
