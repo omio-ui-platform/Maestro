@@ -152,6 +152,22 @@ This fork contains modifications from the upstream [mobile-dev-inc/Maestro](http
 
 ### Added
 
+#### Web runs pin Chrome 155; `--browser`
+
+Web runs now start Chrome 155, the version the fork's DevTools bindings (`selenium-devtools-v155`)
+and web recording are built and checked against. Upstream starts whatever Chrome the machine has, so
+a Chrome update could break recording or the DOM script without warning. When the installed Chrome is
+another version, Selenium Manager downloads Chrome for Testing 155 into its cache (`~/.cache/selenium`,
+or `SE_CACHE_PATH`) on first use. If Chrome can't start at 155, or starts at another version, the run
+stops with a message naming both.
+
+`--browser chrome|firefox|safari` picks the browser for web flows. `chrome` is the default;
+`firefox` and `safari` stop with "not supported yet" until they land.
+
+**PRs:** #46 (UP-6877)
+
+---
+
 #### Web phone mode (`--phone`) and exact page size
 
 `maestro test -p web --phone` emulates an iPhone: 390×844, iPhone Safari user agent, touch and
