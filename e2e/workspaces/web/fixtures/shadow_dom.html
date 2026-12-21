@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>shadow dom test</title>
+</head>
+<body>
+  <!-- A consent banner rendered inside nested open shadow roots, the way consent tools ship it. -->
+  <div id="banner-host"></div>
+  <div id="status">Not tapped</div>
+  <script>
+    const outer = document.getElementById('banner-host').attachShadow({ mode: 'open' });
+    outer.innerHTML = '<div><p>We use cookies</p><div id="inner-host"></div></div>';
+    const inner = outer.getElementById('inner-host').attachShadow({ mode: 'open' });
+    inner.innerHTML = '<button data-testid="accept-button">Accept all</button>';
+    inner.querySelector('button').onclick = () => {
+      document.getElementById('status').textContent = 'Accepted';
+    };
+  </script>
+</body>
+</html>
