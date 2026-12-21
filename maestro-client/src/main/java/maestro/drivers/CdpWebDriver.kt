@@ -3,7 +3,14 @@ package maestro.drivers
 import CdpClient
 import CdpTarget
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import maestro.Capability
 import maestro.DeviceInfo
 import maestro.device.DeviceOrientation
@@ -56,6 +63,7 @@ import java.util.logging.Logger
 
 private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
 
+private const val NEW_TAB_EMULATION_TIMEOUT_MS = 10_000L
 private const val PHONE_SCREEN_SIZE = "390x844"
 private const val PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 " +
     "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -85,7 +93,7 @@ internal fun mobileEmulation(screenSize: String?, isPhone: Boolean): Map<String,
 
 /**
  * The same emulation as CDP commands for one tab. ChromeDriver applies `mobileEmulation` to the
- * first tab, but a tab the page opens itself (a `target="_blank"` link) comes up unemulated.
+ * first tab only; a tab the page opens itself (a `target="_blank"` link) comes up unemulated.
  */
 internal fun emulationCdpCommands(emulation: Map<String, Any>): List<Pair<String, Map<String, Any>>> {
     val metrics = emulation["deviceMetrics"] as Map<*, *>
@@ -121,6 +129,7 @@ class CdpWebDriver(
     private var injectedArguments: Map<String, Any> = emptyMap()
 
     private var webScreenRecorder: WebScreenRecorder? = null
+    private var newTabEmulation: Job? = null
 
     init {
         Maestro::class.java.getResourceAsStream("/maestro-web.js")?.let {
@@ -181,8 +190,6 @@ class CdpWebDriver(
 
                 setExperimentalOption("detach", true)
 
-                // ChromeDriver applies mobileEmulation to every tab it opens, so a link that
-                // opens in a new tab keeps the size; a per-tab CDP override would not.
                 mobileEmulation(screenSize, isPhone)?.let { setExperimentalOption("mobileEmulation", it) }
 
                 if (isHeadless) {
@@ -205,6 +212,7 @@ class CdpWebDriver(
             host = parts[0],
             port = parts[1].toInt()
         )
+        emulateNewTabs()
 
         return driver
     }
@@ -322,6 +330,8 @@ class CdpWebDriver(
             // Swallow the exception to avoid crashing the whole process
         }
 
+        newTabEmulation?.cancel()
+        newTabEmulation = null
         seleniumDriver = null
         lastSeenWindowHandles = setOf()
         webScreenRecorder = null
@@ -455,13 +465,25 @@ class CdpWebDriver(
         return TreeNode(attributes = attributes, children = children.map { parseDomAsTreeNodes(it) })
     }
 
-    private fun emulateCurrentTab(driver: WebDriver) {
+    // Emulating a tab after Maestro spots it is too late: it has already loaded as a desktop, and
+    // reloading it would repeat a form POST. So Chrome holds each new tab until it is emulated.
+    private fun emulateNewTabs() {
         val emulation = mobileEmulation(screenSize, isPhone) ?: return
-        val chrome = driver as? ChromeDriver ?: return
-        emulationCdpCommands(emulation).forEach { (command, params) -> chrome.executeCdpCommand(command, params) }
-        // The tab loaded before Maestro saw it, so scripts that read the user agent or width once
-        // at load saw a desktop. Reloading makes the page start as the emulated device.
-        chrome.navigate().refresh()
+        val ready = CompletableDeferred<Unit>()
+        newTabEmulation = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                cdpClient.applyToNewPages(emulationCdpCommands(emulation)) { ready.complete(Unit) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!ready.completeExceptionally(e)) LOGGER.warn("New tabs will open without emulation from now on", e)
+            }
+        }
+        val started = runBlocking { withTimeoutOrNull(NEW_TAB_EMULATION_TIMEOUT_MS) { runCatching { ready.await() } } }
+        when {
+            started == null -> LOGGER.warn("New tabs may open without emulation: Chrome did not confirm within ${NEW_TAB_EMULATION_TIMEOUT_MS}ms")
+            started.isFailure -> LOGGER.warn("New tabs will open without emulation", started.exceptionOrNull())
+        }
     }
 
     private fun detectWindowChange() {
@@ -477,7 +499,6 @@ class CdpWebDriver(
                 LOGGER.info("Detected a window change, switching to new window handle $newHandle")
 
                 driver.switchTo().window(newHandle)
-                emulateCurrentTab(driver)
 
                 try {
                     webScreenRecorder?.onWindowChange()

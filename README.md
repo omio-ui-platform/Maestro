@@ -162,9 +162,9 @@ Chrome's device emulation. Upstream sets the window size, and only when headless
 own toolbar takes part of the height (a 1440×900 window gives a 1440×757 page) and Chrome won't go
 below about 500 px wide. Runs without either option are unchanged.
 
-A tab the page opens itself (for example a `target="_blank"` link) starts without emulation, so
-the driver applies it to the new tab and reloads it once. Scripts that read the user agent or width
-at load then see the emulated device.
+Tabs the page opens itself (for example a `target="_blank"` link) are emulated too. Chrome holds
+each new tab until the driver has applied the emulation, so the tab loads once, as the emulated
+device, and is never reloaded (a form posted into a new tab is sent once).
 
 ```sh
 maestro test -p web --phone flow.yaml                    # mobile web
