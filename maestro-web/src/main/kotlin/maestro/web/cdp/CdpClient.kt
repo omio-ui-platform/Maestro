@@ -188,6 +188,66 @@ class CdpClient(
         }
     }
 
+    /**
+     * Runs [commands] on every page the browser opens from now on, before the page loads anything.
+     * Chrome holds each new target until it is told to run, so the commands land before the first
+     * request and the first script, and the page never has to be reloaded. [onReady] is called once
+     * Chrome holds new targets. Suspends for as long as the browser connection lives; cancel to stop.
+     */
+    suspend fun applyToNewPages(commands: List<Pair<String, Map<String, Any>>>, onReady: () -> Unit) {
+        val version = json.parseToJsonElement(httpClient.get("http://$host:$port/json/version").bodyAsText()).jsonObject
+        val wsUrl = version["webSocketDebuggerUrl"]?.jsonPrimitive?.content
+            ?: error("Browser has no WebSocket debugger URL: $version")
+
+        httpClient.webSocketSession { url(wsUrl) }.use { session ->
+            val autoAttachId = session.sendCommand(
+                "Target.setAutoAttach",
+                mapOf("autoAttach" to true, "waitForDebuggerOnStart" to true, "flatten" to true),
+            )
+            for (frame in session.incoming) {
+                if (frame !is Frame.Text) continue
+                val message = json.parseToJsonElement(frame.readText()).jsonObject
+                if (message["id"]?.jsonPrimitive?.content == autoAttachId.toString()) {
+                    message["error"]?.let { error("Target.setAutoAttach failed: $it") }
+                    onReady()
+                    continue
+                }
+                if (message["method"]?.jsonPrimitive?.content != "Target.attachedToTarget") continue
+
+                val params = message["params"]!!.jsonObject
+                val sessionId = params["sessionId"]!!.jsonPrimitive.content
+                if (params["targetInfo"]?.jsonObject?.get("type")?.jsonPrimitive?.content == "page") {
+                    commands.forEach { (method, commandParams) -> session.sendCommand(method, commandParams, sessionId) }
+                }
+                // Every held target must be released, workers included, or it never starts.
+                session.sendCommand("Runtime.runIfWaitingForDebugger", emptyMap(), sessionId)
+            }
+        }
+    }
+
+    private suspend fun DefaultClientWebSocketSession.sendCommand(
+        method: String,
+        params: Map<String, Any>,
+        sessionId: String? = null,
+    ): Int {
+        val id = idCounter.getAndIncrement()
+        val message = buildMap {
+            put("id", JsonPrimitive(id))
+            put("method", JsonPrimitive(method))
+            put("params", JsonObject(params.mapValues { (_, value) -> value.toJsonPrimitive() }))
+            sessionId?.let { put("sessionId", JsonPrimitive(it)) }
+        }
+        send(Frame.Text(JsonObject(message).toString()))
+        return id
+    }
+
+    private fun Any.toJsonPrimitive(): JsonPrimitive = when (this) {
+        is Boolean -> JsonPrimitive(this)
+        is Number -> JsonPrimitive(this)
+        is String -> JsonPrimitive(this)
+        else -> error("Unsupported CDP parameter type: ${this::class}")
+    }
+
     private suspend fun DefaultClientWebSocketSession.waitForMessage(messageId: Int): String {
         val text = withTimeoutOrNull(CDP_RESPONSE_TIMEOUT_MS) {
             for (frame in incoming) {

@@ -183,9 +183,15 @@ class TestCommand : Callable<Int> {
 
     @Option(
         names = ["--screen-size"],
-        description = ["(Web only) Set the size of the headless browser. Use the format {Width}x{Height}. Usage is --screen-size 1920x1080"],
+        description = ["(Web only) Set the size of the page, headless or headed. Use the format {Width}x{Height}. Usage is --screen-size 1920x1080"],
     )
     private var screenSize: String? = null
+
+    @Option(
+        names = ["--phone"],
+        description = ["(Web only) Emulate an iPhone: iPhone user agent, touch and 3x pixel ratio, at 390x844 unless --screen-size is set"],
+    )
+    private var phone: Boolean = false
 
     @Option(
         names = ["--analyze"],
@@ -514,6 +520,7 @@ class TestCommand : Callable<Int> {
             platform = platform ?: parent?.platform,
             isHeadless = headless,
             screenSize = screenSize,
+            isPhone = phone,
             reinstallDriver = reinstallDriver,
             executionPlan = executionPlan
         ) { session ->

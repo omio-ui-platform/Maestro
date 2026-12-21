@@ -3,7 +3,14 @@ package maestro.drivers
 import CdpClient
 import CdpTarget
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import maestro.Capability
 import maestro.DeviceInfo
 import maestro.device.DeviceOrientation
@@ -56,10 +63,92 @@ import java.util.logging.Logger
 
 private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
 
+private const val NEW_TAB_EMULATION_TIMEOUT_MS = 10_000L
+private const val PHONE_SCREEN_SIZE = "390x844"
+private const val PHONE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 " +
+    "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+/**
+ * ChromeDriver `mobileEmulation` for a run, or null to leave Chrome alone.
+ *
+ * Emulation sets the page size itself, so it holds headed as well as headless, below Chrome's
+ * ~500 px minimum window width, and without the address bar eating into the height.
+ */
+internal fun mobileEmulation(screenSize: String?, isPhone: Boolean): Map<String, Any>? {
+    if (screenSize == null && !isPhone) return null
+    val (width, height) = (screenSize ?: PHONE_SCREEN_SIZE).split('x').map { it.toInt() }
+    val deviceMetrics = mapOf(
+        "width" to width,
+        "height" to height,
+        "pixelRatio" to if (isPhone) 3.0 else 1.0,
+        "touch" to isPhone,
+        "mobile" to isPhone,
+    )
+    return if (isPhone) {
+        mapOf("deviceMetrics" to deviceMetrics, "userAgent" to PHONE_USER_AGENT)
+    } else {
+        mapOf("deviceMetrics" to deviceMetrics)
+    }
+}
+
+/**
+ * The same emulation as CDP commands for one tab. ChromeDriver applies `mobileEmulation` to the
+ * first tab only; a tab the page opens itself (a `target="_blank"` link) comes up unemulated.
+ */
+internal fun emulationCdpCommands(emulation: Map<String, Any>): List<Pair<String, Map<String, Any>>> {
+    val metrics = emulation["deviceMetrics"] as Map<*, *>
+    val commands = mutableListOf<Pair<String, Map<String, Any>>>(
+        "Emulation.setDeviceMetricsOverride" to mapOf(
+            "width" to metrics["width"]!!,
+            "height" to metrics["height"]!!,
+            "deviceScaleFactor" to metrics["pixelRatio"]!!,
+            "mobile" to metrics["mobile"]!!,
+        )
+    )
+    if (metrics["touch"] == true) {
+        commands += "Emulation.setTouchEmulationEnabled" to mapOf("enabled" to true, "maxTouchPoints" to 1)
+    }
+    (emulation["userAgent"] as String?)?.let {
+        commands += "Emulation.setUserAgentOverride" to mapOf("userAgent" to it, "platform" to "iPhone")
+    }
+    return commands
+}
+
+/**
+ * Starts [setup] in the background and waits up to [timeoutMs] for it to call its ready callback, then
+ * returns its job. If it fails or isn't ready in time it is cancelled, so it can't take effect later
+ * (such as holding new tabs in the middle of a flow), and the reason is thrown. A failure after it is
+ * ready goes to [onLateFailure].
+ */
+internal fun launchWhenReady(
+    timeoutMs: Long,
+    onLateFailure: (Exception) -> Unit,
+    setup: suspend (onReady: () -> Unit) -> Unit,
+): Job {
+    val ready = CompletableDeferred<Unit>()
+    val job = CoroutineScope(Dispatchers.IO).launch {
+        try {
+            setup { ready.complete(Unit) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!ready.completeExceptionally(e)) onLateFailure(e)
+        }
+    }
+    try {
+        runBlocking { withTimeout(timeoutMs) { ready.await() } }
+    } catch (e: Exception) {
+        job.cancel()
+        throw e
+    }
+    return job
+}
+
 class CdpWebDriver(
     val isStudio: Boolean,
     private val isHeadless: Boolean = false,
-    private val screenSize: String?
+    private val screenSize: String?,
+    private val isPhone: Boolean = false,
 ) : Driver {
 
     private lateinit var cdpClient: CdpClient
@@ -70,6 +159,7 @@ class CdpWebDriver(
     private var injectedArguments: Map<String, Any> = emptyMap()
 
     private var webScreenRecorder: WebScreenRecorder? = null
+    private var newTabEmulation: Job? = null
 
     init {
         Maestro::class.java.getResourceAsStream("/maestro-web.js")?.let {
@@ -130,6 +220,8 @@ class CdpWebDriver(
 
                 setExperimentalOption("detach", true)
 
+                mobileEmulation(screenSize, isPhone)?.let { setExperimentalOption("mobileEmulation", it) }
+
                 if (isHeadless) {
                     addArguments("--headless=new")
                     if(screenSize != null){
@@ -150,6 +242,7 @@ class CdpWebDriver(
             host = parts[0],
             port = parts[1].toInt()
         )
+        emulateNewTabs()
 
         return driver
     }
@@ -267,6 +360,8 @@ class CdpWebDriver(
             // Swallow the exception to avoid crashing the whole process
         }
 
+        newTabEmulation?.cancel()
+        newTabEmulation = null
         seleniumDriver = null
         lastSeenWindowHandles = setOf()
         webScreenRecorder = null
@@ -398,6 +493,21 @@ class CdpWebDriver(
         val children = domRepresentation["children"] as List<Map<String, Any>>
 
         return TreeNode(attributes = attributes, children = children.map { parseDomAsTreeNodes(it) })
+    }
+
+    // Emulating a tab after Maestro spots it is too late: it has already loaded as a desktop, and
+    // reloading it would repeat a form POST. So Chrome holds each new tab until it is emulated.
+    private fun emulateNewTabs() {
+        val emulation = mobileEmulation(screenSize, isPhone) ?: return
+        newTabEmulation = try {
+            launchWhenReady(
+                NEW_TAB_EMULATION_TIMEOUT_MS,
+                onLateFailure = { LOGGER.warn("New tabs will open without emulation from now on", it) },
+            ) { onReady -> cdpClient.applyToNewPages(emulationCdpCommands(emulation), onReady) }
+        } catch (e: Exception) {
+            LOGGER.warn("New tabs will open without emulation", e)
+            null
+        }
     }
 
     private fun detectWindowChange() {

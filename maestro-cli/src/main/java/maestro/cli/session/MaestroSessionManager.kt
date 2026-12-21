@@ -71,6 +71,7 @@ object MaestroSessionManager {
         isStudio: Boolean = false,
         isHeadless: Boolean = false,
         screenSize: String? = null,
+        isPhone: Boolean = false,
         reinstallDriver: Boolean = true,
         deviceIndex: Int? = null,
         executionPlan: WorkspaceExecutionPlanner.ExecutionPlan? = null,
@@ -117,6 +118,7 @@ object MaestroSessionManager {
             isStudio = isStudio,
             isHeadless = isHeadless,
             screenSize = screenSize,
+            isPhone = isPhone,
             driverHostPort = driverHostPort,
             reinstallDriver = reinstallDriver,
             platformConfiguration = executionPlan?.workspaceConfig?.platform
@@ -201,6 +203,7 @@ object MaestroSessionManager {
         isStudio: Boolean,
         isHeadless: Boolean,
         screenSize: String?,
+        isPhone: Boolean,
         reinstallDriver: Boolean,
         driverHostPort: Int?,
         platformConfiguration: PlatformConfiguration? = null,
@@ -224,7 +227,7 @@ object MaestroSessionManager {
                         platformConfiguration = platformConfiguration
                     )
 
-                    Platform.WEB -> pickWebDevice(isStudio, isHeadless, screenSize)
+                    Platform.WEB -> pickWebDevice(isStudio, isHeadless, screenSize, isPhone)
                 },
                 device = selectedDevice.device,
             )
@@ -253,7 +256,7 @@ object MaestroSessionManager {
             )
 
             selectedDevice.platform == Platform.WEB -> MaestroSession(
-                maestro = pickWebDevice(isStudio, isHeadless, screenSize),
+                maestro = pickWebDevice(isStudio, isHeadless, screenSize, isPhone),
                 device = null
             )
 
@@ -449,8 +452,8 @@ object MaestroSessionManager {
         )
     }
 
-    private fun pickWebDevice(isStudio: Boolean, isHeadless: Boolean, screenSize: String?): Maestro {
-        return Maestro.web(isStudio, isHeadless, screenSize)
+    private fun pickWebDevice(isStudio: Boolean, isHeadless: Boolean, screenSize: String?, isPhone: Boolean): Maestro {
+        return Maestro.web(isStudio, isHeadless, screenSize, isPhone)
     }
 
     private data class SelectedDevice(
