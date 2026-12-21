@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import maestro.Capability
 import maestro.DeviceInfo
 import maestro.device.DeviceOrientation
@@ -112,6 +112,36 @@ internal fun emulationCdpCommands(emulation: Map<String, Any>): List<Pair<String
         commands += "Emulation.setUserAgentOverride" to mapOf("userAgent" to it, "platform" to "iPhone")
     }
     return commands
+}
+
+/**
+ * Starts [setup] in the background and waits up to [timeoutMs] for it to call its ready callback, then
+ * returns its job. If it fails or isn't ready in time it is cancelled, so it can't take effect later
+ * (such as holding new tabs in the middle of a flow), and the reason is thrown. A failure after it is
+ * ready goes to [onLateFailure].
+ */
+internal fun launchWhenReady(
+    timeoutMs: Long,
+    onLateFailure: (Exception) -> Unit,
+    setup: suspend (onReady: () -> Unit) -> Unit,
+): Job {
+    val ready = CompletableDeferred<Unit>()
+    val job = CoroutineScope(Dispatchers.IO).launch {
+        try {
+            setup { ready.complete(Unit) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!ready.completeExceptionally(e)) onLateFailure(e)
+        }
+    }
+    try {
+        runBlocking { withTimeout(timeoutMs) { ready.await() } }
+    } catch (e: Exception) {
+        job.cancel()
+        throw e
+    }
+    return job
 }
 
 class CdpWebDriver(
@@ -469,20 +499,14 @@ class CdpWebDriver(
     // reloading it would repeat a form POST. So Chrome holds each new tab until it is emulated.
     private fun emulateNewTabs() {
         val emulation = mobileEmulation(screenSize, isPhone) ?: return
-        val ready = CompletableDeferred<Unit>()
-        newTabEmulation = CoroutineScope(Dispatchers.IO).launch {
-            try {
-                cdpClient.applyToNewPages(emulationCdpCommands(emulation)) { ready.complete(Unit) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (!ready.completeExceptionally(e)) LOGGER.warn("New tabs will open without emulation from now on", e)
-            }
-        }
-        val started = runBlocking { withTimeoutOrNull(NEW_TAB_EMULATION_TIMEOUT_MS) { runCatching { ready.await() } } }
-        when {
-            started == null -> LOGGER.warn("New tabs may open without emulation: Chrome did not confirm within ${NEW_TAB_EMULATION_TIMEOUT_MS}ms")
-            started.isFailure -> LOGGER.warn("New tabs will open without emulation", started.exceptionOrNull())
+        newTabEmulation = try {
+            launchWhenReady(
+                NEW_TAB_EMULATION_TIMEOUT_MS,
+                onLateFailure = { LOGGER.warn("New tabs will open without emulation from now on", it) },
+            ) { onReady -> cdpClient.applyToNewPages(emulationCdpCommands(emulation), onReady) }
+        } catch (e: Exception) {
+            LOGGER.warn("New tabs will open without emulation", e)
+            null
         }
     }
 

@@ -4,6 +4,11 @@ import CdpTarget
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import maestro.MaestroException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -196,5 +201,33 @@ class CdpWebDriverTest {
         val commands = emulationCdpCommands(mobileEmulation(screenSize = "1440x900", isPhone = false)!!)
 
         assertThat(commands.map { it.first }).containsExactly("Emulation.setDeviceMetricsOverride")
+    }
+
+    @Test
+    fun `launchWhenReady returns the running setup once it is ready`() {
+        val job = launchWhenReady(1_000, onLateFailure = {}) { onReady ->
+            onReady()
+            awaitCancellation()
+        }
+
+        assertThat(job.isActive).isTrue()
+        job.cancel()
+    }
+
+    @Test
+    fun `launchWhenReady cancels a setup that is not ready in time`() {
+        val cancelled = CompletableDeferred<Unit>()
+
+        assertThrows<TimeoutCancellationException> {
+            launchWhenReady(100, onLateFailure = {}) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+        }
+
+        runBlocking { withTimeout(1_000) { cancelled.await() } }
     }
 }
