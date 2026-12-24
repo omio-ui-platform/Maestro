@@ -555,6 +555,15 @@ by its DOM id or aria-label while that element also has a test ID must use the t
 
 ### Fixed
 
+#### Web typing goes to the focused field
+
+On web, `inputText`, `eraseText` and `pressKey` now act on the field that has focus. Before, the
+driver looked the field up again by its tag, classes and id and took the first match, so on a page
+with two lookalike fields the text went into the first one, whichever was focused. Fields inside an
+iframe still use the old lookup.
+
+**PRs:** #47 (UP-6880)
+
 #### OpenAI requests work with reasoning models (`gpt-6-sol`)
 
 Every AI command failed with HTTP 400 on `gpt-6-sol`, which rejects the deprecated `max_tokens` and
