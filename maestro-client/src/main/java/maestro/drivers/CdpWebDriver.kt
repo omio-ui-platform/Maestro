@@ -1023,9 +1023,7 @@ class CdpWebDriver(
                 catch (e: Exception) { LOGGER.warn("Failed to switch back to default content", e) }
             }
         } else {
-            val xPath = executeJS("window.maestro.createXPathFromElement(document.activeElement)") as String
-            val element = driver.findElement(By.ByXPath(xPath))
-            action(element)
+            action(jsExecutor.executeScript("return document.activeElement") as WebElement)
         }
     }
 
