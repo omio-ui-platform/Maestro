@@ -564,6 +564,13 @@ iframe still use the old lookup.
 
 **PRs:** #47 (UP-6880)
 
+#### Web recordings follow a new tab
+
+When a page opens a new tab, the recording now continues in that tab, in the same video. Before, the
+recorder stayed attached to the first tab, so the video froze on it while the flow went on.
+
+**PRs:** #47 (UP-6880)
+
 #### OpenAI requests work with reasoning models (`gpt-6-sol`)
 
 Every AI command failed with HTTP 400 on `gpt-6-sol`, which rejects the deprecated `max_tokens` and

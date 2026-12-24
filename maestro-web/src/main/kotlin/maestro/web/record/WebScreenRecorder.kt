@@ -69,12 +69,14 @@ class WebScreenRecorder(
         return startedAt
     }
 
-    /** A new window needs its own screencast; the listener registered at start already covers it. */
+    /** A new window needs its own session and screencast; the listener registered at start already covers it. */
     fun onWindowChange() {
         if (closed) {
             return
         }
 
+        stopScreencast()
+        devTools.createSession(seleniumDriver.windowHandle)
         startScreencast()
     }
 
