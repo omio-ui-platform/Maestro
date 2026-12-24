@@ -16,6 +16,8 @@ import org.openqa.selenium.InvalidArgumentException
 import org.openqa.selenium.TimeoutException
 import org.openqa.selenium.WebDriver
 import org.openqa.selenium.WebDriverException
+import org.openqa.selenium.WebElement
+import org.openqa.selenium.JavascriptExecutor
 import java.time.Duration
 
 class CdpWebDriverTest {
@@ -24,6 +26,24 @@ class CdpWebDriverTest {
 
     private fun target(id: String, type: String, url: String) =
         CdpTarget(id = id, title = id, url = url, type = type, webSocketDebuggerUrl = "ws://$id")
+
+    @Test
+    fun `focusedElement recovers when a reload interrupts the lookup`() {
+        val field = mockk<WebElement>()
+        val jsExecutor = mockk<JavascriptExecutor>()
+        every { jsExecutor.executeScript("return document.activeElement") } throws
+            WebDriverException("aborted by navigation") andThen null andThen field
+
+        assertThat(makeDriver().focusedElement(jsExecutor)).isSameInstanceAs(field)
+    }
+
+    @Test
+    fun `focusedElement fails when the browser keeps failing`() {
+        val jsExecutor = mockk<JavascriptExecutor>()
+        every { jsExecutor.executeScript("return document.activeElement") } throws WebDriverException("browser gone")
+
+        assertThrows<WebDriverException> { makeDriver().focusedElement(jsExecutor) }
+    }
 
     @Test
     fun `selectTarget prefers the window Selenium holds`() {

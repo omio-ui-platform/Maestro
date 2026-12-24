@@ -1,0 +1,19 @@
+# Typing, erasing and key presses go to the focused field, also when an earlier
+# field on the page has the same tag and classes.
+url: http://127.0.0.1:7357/lookalike_fields.html
+tags:
+  - passing
+  - web
+---
+- launchApp
+- tapOn:
+    id: "departure"
+- inputText: Berlin
+- tapOn:
+    id: "arrival"
+- inputText: Dresden
+- assertVisible: "From \\[Berlin\\] to \\[Dresden\\]"
+- eraseText: 3
+- assertVisible: "From \\[Berlin\\] to \\[Dres\\]"
+- pressKey: Enter
+- assertVisible: "Submitted from arrival"

@@ -7,6 +7,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import okio.Buffer
 import okio.Sink
 import org.junit.jupiter.api.Test
@@ -49,6 +50,7 @@ class WebScreenRecorderTest {
     private val devTools = mockk<DevTools>(relaxed = true)
     private val driver = mockk<WebDriver>(moreInterfaces = arrayOf(HasDevTools::class)).also {
         every { (it as HasDevTools).devTools } returns devTools
+        every { it.windowHandle } returns "new-tab"
     }
     private val encoder = RecordingEncoder()
     private val clock = SteppingClock(START_MS)
@@ -156,6 +158,19 @@ class WebScreenRecorderTest {
 
         assertThat(encoder.frameTimesMs).hasSize(1)
         verifyAcks(1)
+    }
+
+    @Test
+    fun `a window change moves the screencast to the new window`() {
+        recorder.startScreenRecording(Buffer())
+        recorder.onWindowChange()
+
+        verifyOrder {
+            devTools.send(match<Command<*>> { it.method == "Page.startScreencast" })
+            devTools.send(match<Command<*>> { it.method == "Page.stopScreencast" })
+            devTools.createSession("new-tab")
+            devTools.send(match<Command<*>> { it.method == "Page.startScreencast" })
+        }
     }
 
     @Test

@@ -1023,10 +1023,25 @@ class CdpWebDriver(
                 catch (e: Exception) { LOGGER.warn("Failed to switch back to default content", e) }
             }
         } else {
-            val xPath = executeJS("window.maestro.createXPathFromElement(document.activeElement)") as String
-            val element = driver.findElement(By.ByXPath(xPath))
-            action(element)
+            action(focusedElement(jsExecutor))
         }
+    }
+
+    /**
+     * The element that has focus. A reload can interrupt the lookup or leave the page without a body
+     * for a moment, so it is retried. Only the lookup: retrying the action would type twice.
+     */
+    internal fun focusedElement(jsExecutor: JavascriptExecutor): WebElement {
+        repeat(JS_EXECUTION_MAX_ATTEMPTS - 1) { attempt ->
+            try {
+                (jsExecutor.executeScript("return document.activeElement") as? WebElement)?.let { return it }
+            } catch (e: WebDriverException) {
+                LOGGER.warn("Could not read the focused element, retrying (attempt ${attempt + 1})", e)
+            }
+            sleep(JS_EXECUTION_RETRY_DELAY_MS)
+        }
+        return jsExecutor.executeScript("return document.activeElement") as? WebElement
+            ?: error("The page has no focused element")
     }
 
     companion object {

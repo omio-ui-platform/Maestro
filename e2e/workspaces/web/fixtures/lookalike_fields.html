@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>lookalike fields test</title>
+</head>
+<body>
+  <!-- Two fields with the same classes and no unique id, the way a search form ships them. -->
+  <form>
+    <div class="field"><input class="input" id="" data-testid="departure"></div>
+    <div class="field"><input class="input" id="" data-testid="arrival"></div>
+  </form>
+  <div id="values"></div>
+  <div id="submitted"></div>
+  <script>
+    const [departure, arrival] = document.querySelectorAll('input');
+    const show = () => {
+      document.getElementById('values').textContent = `From [${departure.value}] to [${arrival.value}]`;
+    };
+    document.addEventListener('input', show);
+    for (const field of [departure, arrival]) {
+      field.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        document.getElementById('submitted').textContent = `Submitted from ${field.dataset.testid}`;
+      });
+    }
+    show();
+  </script>
+</body>
+</html>
