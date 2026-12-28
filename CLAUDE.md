@@ -361,10 +361,11 @@ Example: `e2e/android-stable/12345/3-login_flow.mp4`. `JOB_NAME` comes from `-e`
 | `DEVICE_NAME` | Simulator/device name for recording naming (e.g., "OmioIOS1") |
 | `ATTEMPT_NUMBER` | Current retry attempt number, 1-based (default: "1") |
 | `MAX_RETRIES` | Total number of attempts allowed (default: "1"). Recording only happens when `ATTEMPT_NUMBER >= MAX_RETRIES` |
+| `RECORD_ALL` | `true` (with `-e` only) records every attempt of every flow and uploads each video, passing or failing (default: off) |
 
 ### File Locations
 
-- **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}.mp4` (deleted after processing)
+- **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}-{random}.mp4` (deleted after processing)
 - **GCS location**: `gs://{bucket}/[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`
 
 ### Implementation Details
