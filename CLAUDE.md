@@ -311,6 +311,8 @@ To add a new command to Maestro:
 
 The recording functionality captures video recordings of flow executions during test runs. **Recording only happens on the last retry attempt** to avoid wasting resources on tests that will be retried. Recordings are uploaded to Google Cloud Storage **only when tests fail** - passed tests never have recordings uploaded. Local recordings are always deleted after processing.
 
+Two opt-in settings change this. `RECORD_ON_FINDINGS=true` (localization job) also keeps a passing flow's video when it has AI findings. `-e RECORD_ALL=true` (goeuro/app's web runs) records every attempt of every flow and uploads each video, passing or failing.
+
 ### How It Works
 
 1. **Recording decision** is made at the start of `TestSuiteInteractor.runFlow()`:
@@ -365,7 +367,7 @@ Example: `e2e/android-stable/12345/3-login_flow.mp4`. `JOB_NAME` comes from `-e`
 
 ### File Locations
 
-- **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}-{random}.mp4` (deleted after processing)
+- **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}.mp4` (deleted after processing)
 - **GCS location**: `gs://{bucket}/[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`
 
 ### Implementation Details
@@ -409,7 +411,7 @@ export type TestingStatus<S extends RunningStatus> = {
   included: boolean;
   duration?: string;
   error?: S extends 'failed' ? string : never;
-  recordingUrl?: string; // GCS URL (only set for failed tests on last attempt)
+  recordingUrl?: string; // GCS URL (failed tests on last attempt; every flow on web)
 };
 ```
 

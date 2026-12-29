@@ -238,9 +238,6 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
 - `-e RECORD_ALL=true` records every attempt of every flow and uploads each video, passing or failing.
   goeuro/app sets it for its web runs, whose reports link a recording for every flow and attempt.
   Unset, nothing changes (#48)
-- Each recording is written to a temp file of its own. The file used to be named after the flow, so
-  two Maestro processes running the same flow at once on one machine, such as desktop and mobile web,
-  overwrote each other's video (#48)
 - A failed attempt that will be retried discards its video, since the retry records its own (#31)
 - Uses `gcloud` CLI for upload (simpler auth than Java SDK), with a 120s timeout that ends a stalled
   upload instead of hanging the shard (#32)

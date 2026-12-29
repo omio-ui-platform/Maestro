@@ -22,7 +22,6 @@ import maestro.orchestra.yaml.YamlCommandReader
 import okio.Sink
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.measureTimeMillis
 import kotlin.math.roundToLong
@@ -246,11 +245,8 @@ class TestSuiteInteractor(
             dir
         } else null
 
-        // A name of its own: Maestro processes running the same flow at once share this directory.
-        // Deleted below once handled, or on exit when the process is stopped mid-flow.
         val recordingFile = if (shouldRecord && recordingDir != null) {
-            Files.createTempFile(recordingDir, "${flowFile.nameWithoutExtension}-", ".mp4").toFile()
-                .apply { deleteOnExit() }
+            recordingDir.resolve("${flowFile.nameWithoutExtension}.mp4").toFile()
         } else null
         val recordingSink = recordingFile?.sink()?.buffer()
         val screenRecording = if (shouldRecord && recordingSink != null) {
