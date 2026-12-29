@@ -235,6 +235,9 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
   any other non-final failure, since the retry records its own video. `hasFindings` is derived from the flow's own `FlowAIOutput`, not
   configured. Unset -- every other job -- both conditions are exactly as above, so this cannot
   change another suite's behaviour.
+- `-e RECORD_ALL=true` records every attempt of every flow and uploads each video, passing or failing.
+  goeuro/app sets it for its web runs, whose reports link a recording for every flow and attempt.
+  Unset, nothing changes (#48)
 - A failed attempt that will be retried discards its video, since the retry records its own (#31)
 - Uses `gcloud` CLI for upload (simpler auth than Java SDK), with a 120s timeout that ends a stalled
   upload instead of hanging the shard (#32)
@@ -243,7 +246,7 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
   sets it), so two jobs that share a build number no longer overwrite each other's videos (#24)
 - Requires `BUILD_NAME`, `BUILD_NUMBER`, `DEVICE_NAME` env vars to be set (prevents accidental local recording)
 - `GCS_BUCKET` passed with `-e` takes precedence over `--gcs-bucket` and the process env (#32)
-- A failed flow's last attempt always prints exactly one line the pipeline can read:
+- A flow whose video is wanted (above) always prints exactly one line the pipeline can read:
   `[RECORDING] <flow> <url>`, or `[RECORDING-MISSING] <flow> <reason>` where the reason is
   `no-bucket`, `not-recorded`, `error (...)`, `empty-recording` or `upload-failed`. Empty recordings
   are not uploaded (#32)
@@ -261,7 +264,7 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
 - `196d536f` read max retry and attemp number from -e flags instead of system.env()
 - `8557b850` disable recording by default on local when env variables are not explicitly provided
 
-**PRs:** #24, #30, #31, #32
+**PRs:** #24, #30, #31, #32, #48
 
 #### Localization testing (`assertLanguageWithAI`, `setDeviceLocale`)
 
