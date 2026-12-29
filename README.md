@@ -235,6 +235,10 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
   any other non-final failure, since the retry records its own video. `hasFindings` is derived from the flow's own `FlowAIOutput`, not
   configured. Unset -- every other job -- both conditions are exactly as above, so this cannot
   change another suite's behaviour.
+- Each recording is written to a file of its own in the system temp folder, deleted when the flow ends.
+  It used to be named after the flow, in `<test-output-dir>/recordings` when that option was set, so two
+  Maestro processes running the same flow at once on one machine, such as desktop and mobile web,
+  overwrote each other's video (#49)
 - A failed attempt that will be retried discards its video, since the retry records its own (#31)
 - Uses `gcloud` CLI for upload (simpler auth than Java SDK), with a 120s timeout that ends a stalled
   upload instead of hanging the shard (#32)
@@ -261,7 +265,7 @@ Screen recording during test execution with automatic upload to Google Cloud Sto
 - `196d536f` read max retry and attemp number from -e flags instead of system.env()
 - `8557b850` disable recording by default on local when env variables are not explicitly provided
 
-**PRs:** #24, #30, #31, #32
+**PRs:** #24, #30, #31, #32, #49
 
 #### Localization testing (`assertLanguageWithAI`, `setDeviceLocale`)
 
