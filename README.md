@@ -587,7 +587,7 @@ was there. A flow that makes three AI calls within a few seconds hits this every
 
 Covered by `maestro-ai`'s `OpenAIRateLimitTest` and `maestro-test`'s Case 161.
 
-**PRs:** _pending_
+**PRs:** #50
 
 #### Web typing goes to the focused field
 
