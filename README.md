@@ -558,6 +558,37 @@ by its DOM id or aria-label while that element also has a test ID must use the t
 
 ### Fixed
 
+#### AI commands wait out OpenAI rate limits; a failed `extractPointWithAI` fails
+
+A busy minute failed AI commands. OpenAI answers a key that has used up its tokens or requests for the
+minute with 429 `rate_limit_exceeded`, and the client treated that like a refused key: it fell back
+(or failed) at once. `extractPointWithAI` then swallowed the failure and gave the flow the middle of
+the screen, which the next `tapOn point:` tapped as if the AI had found the element, opening whatever
+was there. A flow that makes three AI calls within a few seconds hits this every time: each call
+(screenshot plus view hierarchy) is about 54,000 tokens, against a 90,699 tokens-per-minute limit.
+
+- **Rate limits are waited out on the same key.** On 429 `rate_limit_exceeded` the client waits as
+  long as OpenAI asks (`retry-after-ms` or `retry-after`, else "try again in …" in the error, else
+  5 s), plus 250 ms, then retries the same key: up to 3 times and 60 s in all. Only then does the
+  request count as refused and go to the fallback key. Each wait is logged as a warning. Out of credit
+  (`insufficient_quota`) and the other refusals still go to the fallback at once.
+- **`temperature` is sent once per model.** A model that refuses it (`gpt-6-sol`) is remembered for
+  the rest of the run, so later requests leave it out instead of each being sent twice.
+- **`extractPointWithAI` and `extractComponentWithAI` fail when the AI request fails or its answer
+  has no point,** with "The AI found no point, so there is nothing to tap: …", and are no longer
+  optional by default:
+  without a point the next tap has nothing to tap. `optional: true` still turns the failure into a
+  warning. Refinement passes 2 and 3 still fall back to the earlier pass's point when they fail.
+- **Flows without AI commands run without an AI key.** The Orchestra made its AI client up front and
+  crashed with a `NullPointerException` when `MAESTRO_CLI_AI_KEY` was unset, even for flows with no
+  AI command. The client is now made on first use, and an AI command without a key fails with
+  "MAESTRO_CLI_AI_KEY is not set, so this flow's AI commands cannot run". `maestro-test`'s tests get
+  a placeholder key, so its AI tests (which fake the model) run without a real one.
+
+Covered by `maestro-ai`'s `OpenAIRateLimitTest` and `maestro-test`'s Case 161.
+
+**PRs:** _pending_
+
 #### Web typing goes to the focused field
 
 On web, `inputText`, `eraseText` and `pressKey` now act on the field that has focus. Before, the

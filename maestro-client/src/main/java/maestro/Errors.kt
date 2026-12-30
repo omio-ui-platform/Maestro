@@ -54,6 +54,9 @@ sealed class MaestroException(override val message: String, cause: Throwable? = 
 
     class UnableToCopyTextFromElement(message: String, cause: Throwable? = null): MaestroException(message, cause)
 
+    /** An AI command got no usable answer (the request failed or was refused), so it has nothing to give the flow. */
+    class AIRequestFailed(message: String, cause: Throwable? = null): MaestroException(message, cause)
+
     class WebViewInspectionFailure(message: String, cause: Throwable? = null) : MaestroException(message, cause)
 
     open class InvalidCommand(

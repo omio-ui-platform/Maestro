@@ -1,0 +1,7 @@
+appId: com.example.app
+---
+- extractPointWithAI:
+    query: 'the close button'
+    outputVariable: CLOSE_BUTTON
+- tapOn:
+    point: '${CLOSE_BUTTON}'

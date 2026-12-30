@@ -16,6 +16,11 @@ import maestro.ai.cloud.LanguageViolation
  */
 class FakeAIPredictionEngine(
     private val violations: List<LanguageViolation> = emptyList(),
+    /** extractPointWithReasoning's answer; [pointError], when set, is thrown instead. */
+    private val point: ExtractPointWithReasoningResponse? = null,
+    private val pointError: Exception? = null,
+    /** extractPointWithReasoning answers, but with no point (null), as when the model's reply can't be read. */
+    private val answersWithoutPoint: Boolean = false,
 ) : AIPredictionEngine {
 
     /** Every call recorded, so a test can assert what the command actually sent the model. */
@@ -55,8 +60,11 @@ class FakeAIPredictionEngine(
         aiClient: AI,
         query: String,
         viewHierarchy: String?,
-    ): ExtractPointWithReasoningResponse? =
-        throw NotImplementedError("FakeAIPredictionEngine.extractPointWithReasoning is not scripted")
+    ): ExtractPointWithReasoningResponse? {
+        pointError?.let { throw it }
+        if (answersWithoutPoint) return null
+        return point ?: throw NotImplementedError("FakeAIPredictionEngine.extractPointWithReasoning is not scripted")
+    }
 
     override suspend fun extractPointRefined(
         croppedScreen: ByteArray,

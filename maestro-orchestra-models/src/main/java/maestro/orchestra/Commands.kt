@@ -851,7 +851,8 @@ data class ExtractPointWithAICommand(
     val query: String,
     val outputVariable: String,
     val passes: Int = 1,
-    override val optional: Boolean = true,
+    // Not optional by default: a flow taps the point next, and without one there is nothing to tap.
+    override val optional: Boolean = false,
     override val label: String? = null
 ) : Command {
     override val originalDescription: String
@@ -877,7 +878,8 @@ data class ExtractPointWithAICommand(
 data class ExtractComponentWithAICommand(
     val imagePath: String,
     val outputVariable: String,
-    override val optional: Boolean = true,
+    // Not optional by default: a flow taps the point next, and without one there is nothing to tap.
+    override val optional: Boolean = false,
     override val label: String? = null
 ) : Command {
     override val originalDescription: String
