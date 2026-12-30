@@ -56,6 +56,8 @@ class TestSuiteInteractor(
      * `shouldUpload` below for what it changes and why the default must stay off.
      */
     private val recordOnFindings: Boolean = false,
+    /** Record every attempt of every flow and upload each video, whatever the result. */
+    private val recordAll: Boolean = false,
     private val gcsBucket: String? = null,
     private val attemptNumber: Int = 1,
     private val maxRetries: Int = 1,
@@ -211,7 +213,7 @@ class TestSuiteInteractor(
 
         // Record on the last attempt only, because a flow that is about to be retried does not need
         // a video -- the retry's own recording supersedes it. Requires BUILD_NAME, BUILD_NUMBER and
-        // DEVICE_NAME, which name the object; no defaults.
+        // DEVICE_NAME, which name the object; no defaults. `recordAll` records every attempt.
         //
         // `recordOnFindings` lifts the last-attempt condition, and it has to: a flow that PASSES is
         // never retried, so it is only ever on its last attempt by accident of the counter. Without
@@ -223,19 +225,19 @@ class TestSuiteInteractor(
         // it has run, and recording cannot start retroactively.
         val isLastAttempt = attemptNumber >= maxRetries
         val hasRequiredEnvVars = buildName != null && buildNumber != null && deviceName != null
-        val shouldRecord = recordingEnabled && (isLastAttempt || recordOnFindings) && hasRequiredEnvVars
+        val shouldRecord = recordingEnabled && (isLastAttempt || recordOnFindings || recordAll) && hasRequiredEnvVars
 
         // DEBUG LOGS: Recording decision
         logger.info("${shardPrefix}[RECORDING-DEBUG] Flow: $flowName")
         logger.info("${shardPrefix}[RECORDING-DEBUG] recordingEnabled=$recordingEnabled, attemptNumber=$attemptNumber, maxRetries=$maxRetries")
         logger.info("${shardPrefix}[RECORDING-DEBUG] isLastAttempt=$isLastAttempt (attemptNumber >= maxRetries = $attemptNumber >= $maxRetries)")
         logger.info("${shardPrefix}[RECORDING-DEBUG] hasRequiredEnvVars=$hasRequiredEnvVars (buildName=$buildName, buildNumber=$buildNumber, deviceName=$deviceName)")
-        logger.info("${shardPrefix}[RECORDING-DEBUG] recordOnFindings=$recordOnFindings")
-        logger.info("${shardPrefix}[RECORDING-DEBUG] shouldRecord=$shouldRecord (recordingEnabled && (isLastAttempt || recordOnFindings) && hasRequiredEnvVars)")
+        logger.info("${shardPrefix}[RECORDING-DEBUG] recordOnFindings=$recordOnFindings, recordAll=$recordAll")
+        logger.info("${shardPrefix}[RECORDING-DEBUG] shouldRecord=$shouldRecord (recordingEnabled && (isLastAttempt || recordOnFindings || recordAll) && hasRequiredEnvVars)")
         logger.info("${shardPrefix}[RECORDING-DEBUG] gcsBucket=${gcsBucket ?: "NOT SET"}")
         logger.info("${shardPrefix}[RECORDING-DEBUG] testOutputDir=$testOutputDir")
 
-        if (!isLastAttempt && recordingEnabled) {
+        if (!isLastAttempt && recordingEnabled && !shouldRecord) {
             logger.info("${shardPrefix}Skipping recording for flow $flowName (attempt $attemptNumber of $maxRetries)")
         }
 
@@ -247,7 +249,7 @@ class TestSuiteInteractor(
         val recordingSink = recordingFile?.sink()?.buffer()
         val screenRecording = if (shouldRecord && recordingSink != null) {
             try {
-                logger.info("${shardPrefix}Starting screen recording for flow $flowName (last attempt)")
+                logger.info("${shardPrefix}Starting screen recording for flow $flowName (attempt $attemptNumber of $maxRetries)")
                 maestro.startScreenRecording(recordingSink)
             } catch (e: Exception) {
                 logger.warn("${shardPrefix}Failed to start screen recording: ${e.message}")
@@ -303,6 +305,8 @@ class TestSuiteInteractor(
         //   not completed, not last attempt     discard  -- the retry's video supersedes it
         //   not completed, last attempt         UPLOAD   -- the video IS the diagnostic
         //
+        // With `recordAll`, every one of these is uploaded.
+        //
         // `hasFindings` is derived, not configured: `aiOutput` is filled by
         // `onCommandGeneratedOutput` while the flow runs, just above, so by here it already
         // knows what the run found.
@@ -321,7 +325,8 @@ class TestSuiteInteractor(
         // knows the video was wanted and reports why it is missing.
         val hasFindings = recordOnFindings && aiOutput.screenOutputs.any { it.defects.isNotEmpty() }
         val videoWanted = shouldRecord && (
-            (flowStatus == FlowStatus.SUCCESS && hasFindings) ||
+            recordAll ||
+                (flowStatus == FlowStatus.SUCCESS && hasFindings) ||
                 (flowStatus == FlowStatus.ERROR && isLastAttempt)
             )
 
@@ -367,7 +372,7 @@ class TestSuiteInteractor(
                         }
                         is UploadResult.Failed -> uploadFailure = upload.detail
                     }
-                } else if (flowStatus == FlowStatus.SUCCESS) {
+                } else if (flowStatus == FlowStatus.SUCCESS && !videoWanted) {
                     logger.info("${shardPrefix}Test passed, skipping recording upload for flow $flowName")
                 }
             } catch (e: Throwable) {

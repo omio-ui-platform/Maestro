@@ -2,6 +2,7 @@ package maestro.cli.runner
 
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import maestro.Maestro
@@ -34,11 +35,32 @@ class TestSuiteInteractorRecordingTest {
     }
 
     @Test
-    fun `a recording has a file of its own that is deleted when the flow ends`() {
-        runLastAttempt()
+    fun `recordAll records an attempt that can still be retried and leaves no file behind`() {
+        runFirstAttempt(recordAll = true)
 
         assertThat(filesWhileRecording).hasSize(1)
         assertThat(recordingFiles()).isEmpty()
+    }
+
+    @Test
+    fun `without recordAll an attempt that can still be retried is not recorded`() {
+        runFirstAttempt(recordAll = false)
+
+        coVerify(exactly = 0) { maestro.startScreenRecording(any()) }
+    }
+
+    @Test
+    fun `recordAll does not override --no-record`() {
+        runFirstAttempt(recordAll = true, recordingEnabled = false)
+
+        coVerify(exactly = 0) { maestro.startScreenRecording(any()) }
+    }
+
+    @Test
+    fun `recordAll still needs the build metadata that names the video`() {
+        runFirstAttempt(recordAll = true, buildNumber = null)
+
+        coVerify(exactly = 0) { maestro.startScreenRecording(any()) }
     }
 
     @Test
@@ -48,20 +70,28 @@ class TestSuiteInteractorRecordingTest {
             error("no recorder")
         }
 
-        runLastAttempt()
+        runFirstAttempt(recordAll = true)
 
         assertThat(filesWhileRecording).hasSize(1)
         assertThat(recordingFiles()).isEmpty()
     }
 
-    private fun runLastAttempt() {
+    private fun runFirstAttempt(
+        recordAll: Boolean,
+        recordingEnabled: Boolean = true,
+        buildNumber: String? = "7",
+    ) {
         val flow = dir.resolve("$FLOW_NAME.yaml").apply { writeText("appId: com.example\n---\n- evalScript: \${1}\n") }
         runBlocking {
             TestSuiteInteractor(
                 maestro = maestro,
                 reporter = ReporterFactory.buildReporter(ReportFormat.NOOP, null),
+                recordingEnabled = recordingEnabled,
+                recordAll = recordAll,
+                attemptNumber = 1,
+                maxRetries = 2,
                 buildName = "local",
-                buildNumber = "7",
+                buildNumber = buildNumber,
                 deviceName = "Chrome",
             ).runTestSuite(
                 executionPlan = ExecutionPlan(flowsToRun = listOf(flow), sequence = FlowSequence(emptyList())),

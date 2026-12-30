@@ -2,7 +2,7 @@ package maestro.cli.runner
 
 /**
  * Why a flow whose video was WANTED -- a failed last attempt, or (with `recordOnFindings`) a passing
- * flow with findings -- ends without a `[RECORDING]` line.
+ * flow with findings, or (with `recordAll`) any flow -- ends without a `[RECORDING]` line.
  *
  * Printed to stdout as `[RECORDING-MISSING] <flow> <reason>`, next to where `[RECORDING]` would
  * have been, so the calling pipeline can tell "no video, and why" apart from "the shard died before

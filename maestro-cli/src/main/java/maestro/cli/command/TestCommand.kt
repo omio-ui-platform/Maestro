@@ -687,12 +687,16 @@ class TestCommand : Callable<Int> {
         // suite leaves this unset and keeps the failure-only behaviour untouched.
         val recordOnFindings =
             (env["RECORD_ON_FINDINGS"] ?: System.getenv("RECORD_ON_FINDINGS"))?.toBoolean() ?: false
+        // Record every attempt of every flow and upload each video, passing or failing. Set for web
+        // runs, whose reports link a recording for every flow.
+        val recordAll = env["RECORD_ALL"].toBoolean()
 
         // DEBUG LOGS: Recording configuration passed to TestSuiteInteractor
         println("[TEST-CMD-DEBUG] Creating TestSuiteInteractor with recording config:")
         println("[TEST-CMD-DEBUG]   noRecord=$noRecord -> recordingEnabled=${!noRecord}")
         println("[TEST-CMD-DEBUG]   gcsBucket='$gcsBucket' (env=${env["GCS_BUCKET"]}) -> $effectiveGcsBucket")
         println("[TEST-CMD-DEBUG]   recordOnFindings=$recordOnFindings")
+        println("[TEST-CMD-DEBUG]   recordAll=$recordAll")
         println("[TEST-CMD-DEBUG]   attemptNumber=$effectiveAttemptNumber (env=${env["ATTEMPT_NUMBER"]}, cli=$attemptNumber)")
         println("[TEST-CMD-DEBUG]   maxRetries=$effectiveMaxRetries (env=${env["MAX_RETRIES"]}, cli=$maxRetries)")
         println("[TEST-CMD-DEBUG]   buildName=$buildName")
@@ -708,6 +712,7 @@ class TestCommand : Callable<Int> {
             reporter = ReporterFactory.buildReporter(format, testSuiteName),
             recordingEnabled = !noRecord,
             recordOnFindings = recordOnFindings,
+            recordAll = recordAll,
             gcsBucket = effectiveGcsBucket,
             attemptNumber = effectiveAttemptNumber,
             maxRetries = effectiveMaxRetries,
