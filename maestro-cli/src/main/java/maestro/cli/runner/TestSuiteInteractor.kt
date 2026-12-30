@@ -33,6 +33,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import maestro.cli.util.ScreenshotUtils
 import maestro.orchestra.util.Env.withDefaultEnvVars
 import maestro.orchestra.util.Env.withInjectedShellEnvVars
+import maestro.utils.TempFileHandler
 import okio.buffer
 import okio.sink
 
@@ -99,7 +100,9 @@ class TestSuiteInteractor(
             val updatedEnv = env
                 .withInjectedShellEnvVars()
                 .withDefaultEnvVars(flowFile, deviceId, shardIndex)
-            val (result, aiOutput) = runFlow(flowFile, updatedEnv, maestro, debugOutputPath)
+            val (result, aiOutput) = TempFileHandler().use { tempFiles ->
+                runFlow(flowFile, updatedEnv, maestro, debugOutputPath, tempFiles)
+            }
             flowResults.add(result)
             aiOutputs.add(aiOutput)
 
@@ -119,7 +122,9 @@ class TestSuiteInteractor(
             val updatedEnv = env
                 .withInjectedShellEnvVars()
                 .withDefaultEnvVars(flowFile, deviceId, shardIndex)
-            val (result, aiOutput) = runFlow(flowFile, updatedEnv, maestro, debugOutputPath)
+            val (result, aiOutput) = TempFileHandler().use { tempFiles ->
+                runFlow(flowFile, updatedEnv, maestro, debugOutputPath, tempFiles)
+            }
             aiOutputs.add(aiOutput)
 
             if (result.status == FlowStatus.ERROR) {
@@ -183,6 +188,7 @@ class TestSuiteInteractor(
         env: Map<String, String>,
         maestro: Maestro,
         debugOutputPath: Path,
+        tempFiles: TempFileHandler,
     ): Pair<TestExecutionSummary.FlowResult, FlowAIOutput> {
         // TODO(bartekpacia): merge TestExecutionSummary with AI suggestions
         //  (i.e. consider them also part of the test output)
@@ -235,18 +241,10 @@ class TestSuiteInteractor(
             logger.info("${shardPrefix}Skipping recording for flow $flowName (attempt $attemptNumber of $maxRetries)")
         }
 
-        // Use testOutputDir if provided, otherwise use a temp directory for recordings
-        // This allows GCS upload to work even without --output flag
-        val recordingDir = if (shouldRecord) {
-            val dir = testOutputDir?.resolve("recordings")
-                ?: File(System.getProperty("java.io.tmpdir"), "maestro-recordings").toPath()
-            dir.toFile().mkdirs()
-            logger.info("${shardPrefix}[RECORDING-DEBUG] Using recording directory: $dir")
-            dir
-        } else null
-
-        val recordingFile = if (shouldRecord && recordingDir != null) {
-            recordingDir.resolve("${flowFile.nameWithoutExtension}.mp4").toFile()
+        // Each recording has a file of its own, so Maestro processes running the same flow at once on one
+        // machine don't overwrite each other's. The caller deletes it when this function ends.
+        val recordingFile = if (shouldRecord) {
+            tempFiles.createTempFile("${flowFile.nameWithoutExtension}-", ".mp4")
         } else null
         val recordingSink = recordingFile?.sink()?.buffer()
         val screenRecording = if (shouldRecord && recordingSink != null) {
@@ -255,10 +253,8 @@ class TestSuiteInteractor(
                 maestro.startScreenRecording(recordingSink)
             } catch (e: Exception) {
                 logger.warn("${shardPrefix}Failed to start screen recording: ${e.message}")
-                // Nothing will ever stop this recording, so release its sink and empty file here --
-                // the cleanup below only runs for a recording that started.
+                // Nothing will ever stop this recording, so release its sink here.
                 runCatching { recordingSink.close() }
-                runCatching { recordingFile?.delete() }
                 null
             }
         } else null
@@ -379,17 +375,6 @@ class TestSuiteInteractor(
                 } else if (flowStatus == FlowStatus.SUCCESS && !videoWanted) {
                     logger.info("${shardPrefix}Test passed, skipping recording upload for flow $flowName")
                 }
-
-                // Always delete local recording file after processing
-                // (we either uploaded it to GCS or don't need it)
-                if (recordingFile?.exists() == true) {
-                    val deleted = recordingFile.delete()
-                    if (deleted) {
-                        logger.info("${shardPrefix}Deleted local recording file: ${recordingFile.absolutePath}")
-                    } else {
-                        logger.warn("${shardPrefix}Failed to delete local recording file: ${recordingFile.absolutePath}")
-                    }
-                }
             } catch (e: Throwable) {
                 // Throwable, not Exception: a recorder's close() can rethrow a LinkageError (e.g.
                 // NoClassDefFoundError from a dependency skew), which would otherwise escape runFlow
@@ -397,12 +382,6 @@ class TestSuiteInteractor(
                 if (e is CancellationException || e is VirtualMachineError) throw e
                 recordingError = RecordingMissingReason.describe(e)
                 logger.warn("${shardPrefix}Failed to process screen recording: ${e.message}")
-                // Attempt cleanup on error too
-                try {
-                    recordingFile?.delete()
-                } catch (cleanupError: Exception) {
-                    logger.warn("${shardPrefix}Failed to cleanup recording file: ${cleanupError.message}")
-                }
             }
         }
 

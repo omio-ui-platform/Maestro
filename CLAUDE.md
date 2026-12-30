@@ -367,7 +367,7 @@ Example: `e2e/android-stable/12345/3-login_flow.mp4`. `JOB_NAME` comes from `-e`
 
 ### File Locations
 
-- **Local recordings**: Temporary file at `<test-output-dir>/recordings/{flowName}.mp4` (deleted after processing)
+- **Local recordings**: Temporary file `{flowName}-{random}.mp4` in the system temp folder, through `TempFileHandler` (deleted when the flow ends)
 - **GCS location**: `gs://{bucket}/[{JOB_NAME}/]{buildNumber}/{attemptNumber}-{flowName}.mp4`
 
 ### Implementation Details
