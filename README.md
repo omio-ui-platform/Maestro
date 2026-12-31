@@ -578,6 +578,14 @@ recorder stayed attached to the first tab, so the video froze on it while the fl
 
 **PRs:** #47 (UP-6880)
 
+#### Web flows survive an iframe that disappears
+
+When an iframe from another site is removed while Maestro reads the page, for example because a tap
+opens the next page, the driver now leaves that iframe out and goes on. Before, the flow failed with
+"null cannot be cast to non-null type kotlin.collections.Map".
+
+**PRs:** #51 (UP-6880)
+
 #### OpenAI requests work with reasoning models (`gpt-6-sol`)
 
 Every AI command failed with HTTP 400 on `gpt-6-sol`, which rejects the deprecated `max_tokens` and

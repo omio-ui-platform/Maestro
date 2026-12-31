@@ -962,7 +962,8 @@ class CdpWebDriver(
             return null
         } ?: return null
 
-        val params = jacksonObjectMapper().readValue(paramsJson, Map::class.java) as Map<String, Any>
+        // The page answers null when the iframe is gone by now, for example during a navigation.
+        val params = jacksonObjectMapper().readValue(paramsJson, Map::class.java) as? Map<String, Any> ?: return null
         val iframeX = (params["viewportX"]      as? Number)?.toDouble() ?: 0.0
         val iframeY = (params["viewportY"]      as? Number)?.toDouble() ?: 0.0
         val iframeW = (params["viewportWidth"]  as? Number)?.toDouble() ?: 0.0
