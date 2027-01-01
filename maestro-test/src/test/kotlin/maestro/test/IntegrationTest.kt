@@ -41,6 +41,7 @@ import maestro.orchestra.Command
 import okio.Buffer
 import maestro.ai.cloud.LanguageViolation
 import maestro.ai.cloud.Defect
+import maestro.ai.cloud.ExtractPointWithReasoningResponse
 import maestro.test.drivers.FakeAIPredictionEngine
 import maestro.orchestra.MaestroConfig
 import maestro.orchestra.MaestroOnFlowComplete
@@ -5729,6 +5730,60 @@ class IntegrationTest {
         // Only the surviving string is reported; the two `ignore` matches never become defects.
         assertThat(generatedOutput).hasSize(1)
         assertThat(generatedOutput.first().map { it.offendingText }).containsExactly("Sign in")
+    }
+
+    // ---- extractPointWithAI (fork) ---------------------------------------------------------
+
+    @Test
+    fun `Case 161 - extractPointWithAI hands the AI's point to the next tap`() {
+        val commands = readCommands("161_extract_point_with_ai")
+        val driver = driver { element { text = "Close"; bounds = Bounds(0, 0, 100, 50) } }
+        val engine = FakeAIPredictionEngine(
+            point = ExtractPointWithReasoningResponse(
+                reasoning = "The close button is top left.",
+                description = "Close button",
+                boundingRegion = "10%,20%,30%,40%",
+                text = "20%,30%",
+            ),
+        )
+
+        Maestro(driver).use { runBlocking { languageOrchestra(it, engine).runFlow(commands) } }
+
+        driver.assertAnyEvent { it is Event.Tap && it != Event.Tap(Point(270, 480)) }
+    }
+
+    @Test
+    fun `Case 161 - extractPointWithAI fails when the AI request fails, and nothing is tapped`() {
+        val commands = readCommands("161_extract_point_with_ai")
+        val driver = driver { element { text = "Close"; bounds = Bounds(0, 0, 100, 50) } }
+        // What OpenAI answered in the 30 Dec 2026 failure. The command used to swallow it and give the
+        // flow the middle of the screen, which the next step tapped -- opening whatever was there.
+        val engine = FakeAIPredictionEngine(
+            pointError = Exception("Failed to complete request to OpenAI: 429 Too Many Requests, {\n \"error\": {}}"),
+        )
+
+        val e = assertThrows<MaestroException.AIRequestFailed> {
+            Maestro(driver).use { runBlocking { languageOrchestra(it, engine).runFlow(commands) } }
+        }
+
+        assertThat(e.message).isEqualTo(
+            "The AI found no point, so there is nothing to tap: Failed to complete request to OpenAI: 429 Too Many Requests, {"
+        )
+        driver.assertAllEvent { it !is Event.Tap }
+    }
+
+    @Test
+    fun `Case 161 - extractPointWithAI fails when the AI's answer has no point, and nothing is tapped`() {
+        val commands = readCommands("161_extract_point_with_ai")
+        val driver = driver { element { text = "Close"; bounds = Bounds(0, 0, 100, 50) } }
+        val engine = FakeAIPredictionEngine(answersWithoutPoint = true)
+
+        val e = assertThrows<MaestroException.AIRequestFailed> {
+            Maestro(driver).use { runBlocking { languageOrchestra(it, engine).runFlow(commands) } }
+        }
+
+        assertThat(e.message).isEqualTo("The AI found no point, so there is nothing to tap: the AI's answer had no point")
+        driver.assertAllEvent { it !is Event.Tap }
     }
 
     @Test

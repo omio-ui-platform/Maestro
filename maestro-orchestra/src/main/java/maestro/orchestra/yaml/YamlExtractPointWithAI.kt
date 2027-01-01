@@ -6,7 +6,7 @@ data class YamlExtractPointWithAI(
     val query: String,
     val outputVariable: String = "aiOutput",
     val passes: Int = 1,
-    val optional: Boolean = true,
+    val optional: Boolean = false,
     val label: String? = null,
 ) {
 
@@ -17,7 +17,7 @@ data class YamlExtractPointWithAI(
         fun parse(query: String): YamlExtractPointWithAI {
             return YamlExtractPointWithAI(
                 query = query,
-                optional = true,
+                optional = false,
             )
         }
     }

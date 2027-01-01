@@ -184,7 +184,8 @@ class Orchestra(
 
     private lateinit var jsEngine: JsEngine
 
-    private val ai: AI = initAI()
+    // Made on first use, so flows without AI commands run without an AI key.
+    private val ai: AI by lazy { initAI() }
 
     private var copiedText: String? = null
 
@@ -474,7 +475,8 @@ class Orchestra(
 
     private fun initAI(): AI {
         logger.info("[Orchestra] Initializing AI")
-        val apiKey = System.getenv(AI_KEY_ENV_VAR)
+        val apiKey = System.getenv(AI_KEY_ENV_VAR)?.takeIf { it.isNotBlank() }
+            ?: throw MaestroException.AIRequestFailed("$AI_KEY_ENV_VAR is not set, so this flow's AI commands cannot run")
         val modelName: String? = System.getenv(AI.AI_MODEL_ENV_VAR)
         val fallback = System.getenv(AI.AI_KEY_FALLBACK_ENV_VAR)?.takeIf { it.isNotBlank() }?.let {
             OpenAI.Fallback(apiKey = it, model = System.getenv(AI.AI_MODEL_FALLBACK_ENV_VAR)?.takeIf { m -> m.isNotBlank() })
@@ -877,7 +879,8 @@ class Orchestra(
         val serializedHierarchy = ViewHierarchySerializer.serialize(hierarchy.root)
 
         // --- PASS 1: Initial extraction with chain-of-thought + hierarchy ---
-        var bestPoint = "50%,50%"
+        // No answer means no point: fail here rather than hand the flow a made-up one. The old
+        // default, the middle of the screen, was tapped as if the AI had found the element.
         reasoningLog.appendLine("\n--- Pass 1: Initial extraction ---")
         val pass1Response = try {
             AIPredictionEngine.extractPointWithReasoning(
@@ -885,20 +888,15 @@ class Orchestra(
                 aiClient = ai,
                 query = command.query,
                 viewHierarchy = serializedHierarchy,
-            )
+            ) ?: throw IllegalStateException("the AI's answer had no point")
         } catch (e: Exception) {
-            logger.warn("Pass 1 failed, using default point", e)
-            reasoningLog.appendLine("Pass 1 FAILED: ${e.message}")
-            null
+            throw aiPointFailed(maestroCommand, metadata, reasoningLog, e)
         }
-
-        if (pass1Response != null) {
-            bestPoint = pass1Response.text
-            reasoningLog.appendLine("Reasoning: ${pass1Response.reasoning}")
-            reasoningLog.appendLine("Description: ${pass1Response.description}")
-            reasoningLog.appendLine("Bounding region: ${pass1Response.boundingRegion}")
-            reasoningLog.appendLine("Point: ${pass1Response.text}")
-        }
+        var bestPoint = pass1Response.text
+        reasoningLog.appendLine("Reasoning: ${pass1Response.reasoning}")
+        reasoningLog.appendLine("Description: ${pass1Response.description}")
+        reasoningLog.appendLine("Bounding region: ${pass1Response.boundingRegion}")
+        reasoningLog.appendLine("Point: ${pass1Response.text}")
 
         val (pass1X, pass1Y) = parsePercentagePoint(bestPoint)
         val maxPasses = command.passes.coerceIn(1, 3)
@@ -908,7 +906,7 @@ class Orchestra(
             reasoningLog.appendLine("\n--- Pass 2: Crop refinement ---")
             try {
                 val cropResult = ImageCropUtil.cropAroundPoint(screenshotBytes, pass1X, pass1Y, cropPercent = 30)
-                val contextDesc = "Cropped 30% region around Pass 1 point (${pass1X}%,${pass1Y}%). Element: ${pass1Response?.description ?: command.query}"
+                val contextDesc = "Cropped 30% region around Pass 1 point (${pass1X}%,${pass1Y}%). Element: ${pass1Response.description}"
 
                 val pass2Response = AIPredictionEngine.extractPointRefined(
                     croppedScreen = cropResult.croppedPng,
@@ -970,6 +968,20 @@ class Orchestra(
         return false
     }
 
+    /** The failure for an AI point command whose first pass got no answer, with the reason kept in the step's reasoning log. */
+    private fun aiPointFailed(
+        maestroCommand: MaestroCommand,
+        metadata: CommandMetadata,
+        reasoningLog: StringBuilder,
+        cause: Exception,
+    ): MaestroException.AIRequestFailed {
+        val reason = cause.message?.lineSequence()?.firstOrNull()?.take(200) ?: cause.javaClass.simpleName
+        logger.warn("Pass 1 failed; no point to give the flow", cause)
+        reasoningLog.appendLine("Pass 1 FAILED: ${cause.message}")
+        updateMetadata(maestroCommand, metadata.copy(aiReasoning = reasoningLog.toString()))
+        return MaestroException.AIRequestFailed("The AI found no point, so there is nothing to tap: $reason", cause)
+    }
+
     private fun parsePercentagePoint(text: String): Pair<Int, Int> {
         return try {
             val parts = text.replace("%", "").split(",").map { it.trim().toInt() }
@@ -1002,7 +1014,7 @@ class Orchestra(
         val serializedHierarchy = ViewHierarchySerializer.serialize(hierarchy.root)
 
         // --- PASS 1: Initial extraction with component image + screenshot + hierarchy ---
-        var bestPoint = "50%,50%"
+        // No answer means no point: fail here rather than hand the flow the middle of the screen.
         reasoningLog.appendLine("\n--- Pass 1: Initial extraction ---")
         val pass1Response = try {
             AIPredictionEngine.extractComponentPoint(
@@ -1010,20 +1022,15 @@ class Orchestra(
                 screen = screenshotBytes,
                 aiClient = ai,
                 viewHierarchy = serializedHierarchy,
-            )
+            ) ?: throw IllegalStateException("the AI's answer had no point")
         } catch (e: Exception) {
-            logger.warn("Pass 1 failed, using default point", e)
-            reasoningLog.appendLine("Pass 1 FAILED: ${e.message}")
-            null
+            throw aiPointFailed(maestroCommand, metadata, reasoningLog, e)
         }
-
-        if (pass1Response != null) {
-            bestPoint = pass1Response.text
-            reasoningLog.appendLine("Reasoning: ${pass1Response.reasoning}")
-            reasoningLog.appendLine("Description: ${pass1Response.description}")
-            reasoningLog.appendLine("Bounding region: ${pass1Response.boundingRegion}")
-            reasoningLog.appendLine("Point: ${pass1Response.text}")
-        }
+        val bestPoint = pass1Response.text
+        reasoningLog.appendLine("Reasoning: ${pass1Response.reasoning}")
+        reasoningLog.appendLine("Description: ${pass1Response.description}")
+        reasoningLog.appendLine("Bounding region: ${pass1Response.boundingRegion}")
+        reasoningLog.appendLine("Point: ${pass1Response.text}")
 
         reasoningLog.appendLine("\nFinal point: $bestPoint")
 

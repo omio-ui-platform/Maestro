@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 data class YamlExtractComponentWithAI(
     val image: String,
     val outputVariable: String = "aiOutput",
-    val optional: Boolean = true,
+    val optional: Boolean = false,
     val label: String? = null,
 ) {
 
@@ -16,7 +16,7 @@ data class YamlExtractComponentWithAI(
         fun parse(image: String): YamlExtractComponentWithAI {
             return YamlExtractComponentWithAI(
                 image = image,
-                optional = true,
+                optional = false,
             )
         }
     }

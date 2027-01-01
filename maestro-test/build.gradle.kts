@@ -38,4 +38,7 @@ dependencies {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+    // The AI tests fake the model, but the Orchestra still makes an AI client, which needs a key.
+    // A placeholder keeps them runnable without one; no request is ever sent with it.
+    environment("MAESTRO_CLI_AI_KEY", "placeholder-key-for-tests")
 }
